@@ -133,8 +133,8 @@
   .table-wrap svg.dragging{cursor:grabbing}
   .table-wrap.vertical{max-width:520px;margin:0 auto}
   /* 路線選擇緊貼球桌下方 */
-  .route-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 0}
-  .route-bar .route-title{font-size:13px;font-weight:700;color:var(--muted)}
+  .route-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;margin:8px 0 0}
+  .route-bar .route-title{font-size:13px;font-weight:700;color:var(--muted);padding-top:10px}
   /* θ 夾角（母球—子球—目標袋口）常駐徽章：母球走位/帶開球恆顯示，
      不受檯面文字開關影響；接近下限黃、小於極限紅，與檯面標籤同步 */
   .theta-badge{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;
@@ -145,7 +145,11 @@
   .theta-badge.near{background:var(--warn-bg);color:var(--warn-text);border-color:var(--warn-text)}
   .theta-badge.under{background:var(--bad-bg);color:var(--bad-text);border-color:var(--bad-text)}
   .theta-badge[hidden]{display:none}
-  .route-list{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+  /* 路線清單可捲動：可行路線多時在固定高度內捲動顯示全部，
+     不把下方擊球點控制推離畫面 */
+  .route-list{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0;
+    max-height:148px;overflow-y:auto;padding:2px;scrollbar-width:thin;
+    -webkit-overflow-scrolling:touch;overscroll-behavior:contain}
   .route-chip{border:1px solid var(--line);background:var(--chip);color:var(--text);border-radius:999px;padding:6px 11px;font-weight:700;font-size:13.5px;display:inline-flex;gap:7px;align-items:center;min-height:38px;flex:none;max-width:100%}
   .route-chip .route-label{white-space:nowrap}
   .route-chip small{color:var(--muted);font-weight:500}
@@ -1684,6 +1688,16 @@ function jawDistance(c, side){
   }
   return -1;
 }
+/* 中袋顎部範圍（長邊 x 47.4–52.6）的接觸點不直接淘汰路線：
+   繞桌路線（如右→上→左）的上邊接觸點常落在中袋附近，淺角
+   擦顎仍可能反彈，整條路線消失反而漏列。改為列出並在
+   finalizeRoute 標警告＋排序扣分；角袋範圍維持淘汰。 */
+function jawGapAllowed(c, side){
+  return (side==="top" || side==="bottom") && c.x >= 47.4 && c.x <= 52.6;
+}
+function contactJawOk(c, side){
+  return jawDistance(c, side) >= 0 || jawGapAllowed(c, side);
+}
 function intersectSide(prev, q, side){
   var t, c;
   if (side==="top" || side==="bottom"){
@@ -1761,7 +1775,7 @@ function solveMirrorSequence(start, pocket, seq){
   for (i=0;i<n;i++){
     var c = intersectSide(prev, qs[i], seq[i]);
     if (!c) return null;
-    if (jawDistance(c, seq[i]) < 0) return null;
+    if (!contactJawOk(c, seq[i])) return null;
     contacts.push(c);
     prev = c;
   }
@@ -1807,7 +1821,10 @@ function finalizeRoute(start, pocket, seq, contacts, angles, finalDir, extra){
     }
   }
   for (i=0;i<n;i++){
-    if (jawDistance(contacts[i], seq[i]) < 1.6){
+    if (jawDistance(contacts[i], seq[i]) < 0){
+      warnings.push("第 " + (i+1) + " 顆星接觸點落在中袋顎部範圍，可能撞顎或落袋，實打風險高。");
+      score += 55;
+    } else if (jawDistance(contacts[i], seq[i]) < 1.6){
       warnings.push("第 " + (i+1) + " 顆星接觸點接近袋口顎部。");
       score += 9;
     }
@@ -1850,7 +1867,9 @@ function finalizeRoute(start, pocket, seq, contacts, angles, finalDir, extra){
    依 omega 與該邊方向算實際效應，omega 每撞一顆星 ×0.78、
    段間距離衰減（鑽石公式校準）。 */
 function sideIntervals(side){
-  return (side==="top" || side==="bottom") ? [[2.4,47.4],[52.6,97.6]] : [[2.4,47.6]];
+  /* 長邊掃描連續跨過中袋顎部範圍（47.4–52.6）：接觸點落在
+     顎部者由警告標記，不在掃描階段切斷漏根 */
+  return (side==="top" || side==="bottom") ? [[2.4,97.6]] : [[2.4,47.6]];
 }
 function contactOnSide(side, s){
   if (side==="top") return {x:s, y:YMAX};
@@ -1872,7 +1891,7 @@ function rayHitSide(from, dir, side){
     p = {x: xb, y: from.y + t*dir.y};
   }
   if (!(t > 1.2)) return null;
-  if (jawDistance(p, side) < 0) return null;
+  if (!contactJawOk(p, side)) return null;
   p.t = t;
   return p;
 }
@@ -2142,7 +2161,9 @@ function propagateReal(start, pocket, seq, params, firstContact){
 }
 function solveRealSequence(start, pocket, seq, params){
   var routes = [], scanEvs = [];
-  var step = seq.length <= 2 ? 0.2 : seq.length === 3 ? 0.35 : 0.5;
+  /* 掃描步距：顆星越多 miss 對第一接觸點越敏感，步距加密
+     避免繞桌序列（如右→上→左、左→下→右）的窄根被跨過 */
+  var step = seq.length <= 2 ? 0.2 : seq.length === 3 ? 0.25 : 0.35;
   function evalAt(s){
     var prop = propagateReal(start, pocket, seq, params, contactOnSide(seq[0], s));
     return prop ? {s:s, miss:prop.miss, prop:prop} : null;
@@ -2168,32 +2189,49 @@ function solveRealSequence(start, pocket, seq, params){
     }
     routes.push(route);
   }
+  /* 二分求根：a、b miss 異號。中點落在無效區（下一邊打不到、
+     角袋顎部等）時在區間內探測有效點維持夾擠，不因缺口漏根 */
+  function bisectRoot(a, b){
+    for (var it=0; it<60; it++){
+      var mid = evalAt((a.s + b.s) / 2);
+      if (!mid){
+        var found = null;
+        for (var q=1; q<16; q++){
+          var cand = evalAt(a.s + (b.s - a.s) * q / 16);
+          if (cand){ found = cand; break; }
+        }
+        if (!found) break;
+        mid = found;
+      }
+      if (Math.abs(mid.miss) <= 0.005){ a = b = mid; break; }
+      if (a.miss * mid.miss < 0) b = mid; else a = mid;
+      if (b.s - a.s < 0.002) break;
+    }
+    accept(Math.abs(a.miss) < Math.abs(b.miss) ? a : b);
+  }
   sideIntervals(seq[0]).forEach(function(iv){
     var prevEv = null;
     for (var s = iv[0]; s <= iv[1] + 1e-9; s += step){
       var ev = evalAt(Math.min(s, iv[1]));
-      if (ev) scanEvs.push(ev);
-      if (ev && Math.abs(ev.miss) <= 0.03) accept(ev);
-      if (prevEv && ev && prevEv.miss * ev.miss < 0){
-        var a = prevEv, b = ev;
-        for (var it=0; it<55; it++){
-          var mid = evalAt((a.s + b.s) / 2);
-          if (!mid){
-            var found = null;
-            for (var q=1; q<8; q++){
-              var cand = evalAt(a.s + (b.s - a.s) * q / 8);
-              if (cand){ found = cand; break; }
-            }
-            if (!found) break;
-            mid = found;
+      if (ev){
+        scanEvs.push(ev);
+        if (Math.abs(ev.miss) <= 0.03) accept(ev);
+        if (prevEv && prevEv.miss * ev.miss < 0){
+          /* 變號夾擠：含跨無效缺口的變號（prevEv 保留至下一個
+             有效點，不因中間 null 重置） */
+          bisectRoot(prevEv, ev);
+        } else if (prevEv && ev.s - prevEv.s <= step * 1.01 &&
+                   Math.abs(prevEv.miss) < 2 && Math.abs(ev.miss) < 2){
+          /* 同號但兩端 miss 都小：區間內可能藏窄雙根，查中點 */
+          var midEv = evalAt((prevEv.s + ev.s) / 2);
+          if (midEv){
+            if (Math.abs(midEv.miss) <= 0.03) accept(midEv);
+            if (prevEv.miss * midEv.miss < 0) bisectRoot(prevEv, midEv);
+            if (midEv.miss * ev.miss < 0) bisectRoot(midEv, ev);
           }
-          if (Math.abs(mid.miss) <= 0.005){ a = b = mid; break; }
-          if (a.miss * mid.miss < 0) b = mid; else a = mid;
-          if (b.s - a.s < 0.002) break;
         }
-        accept(Math.abs(a.miss) < Math.abs(b.miss) ? a : b);
+        prevEv = ev;
       }
-      prevEv = ev;
     }
   });
   /* 顆星進袋備援：瞄準袋心的根被相鄰邊擋住（finalBlocked）而整序
@@ -2389,6 +2427,11 @@ function diamondBenchmarks(){
   diamondBenchCache = {key:cacheKey, value:bench};
   return bench;
 }
+/* 完整枚舉所有邊序列：每顆星可選任一邊（只排除連續同邊，
+   物理上撞邊後不可能再撞同一邊），含相鄰邊連續與繞桌序列
+   （右→上→左、左→下→右、上→右→下→左等）。
+   1/2/3/4 顆星分別枚舉 4/12/36/108 序，逐序求解後再由
+   動能等淘汰規則過濾，清單顯示全部可行路線。 */
 function enumerateRoutes(start, pocket, cushions, solver){
   var routes = [];
   (function rec(seq){
@@ -7658,11 +7701,44 @@ function runSelfTests(){
     return solveRealSequence(start, pocket, seq, defParams);
   });
   var allOk = routes2.length > 0 && routes2.every(function(r){
-    return r.contacts.every(function(c,i){ return jawDistance(c, r.seq[i]) >= 0; }) &&
+    return r.contacts.every(function(c,i){ return contactJawOk(c, r.seq[i]); }) &&
       r.speeds.every(function(v,i){ return i === 0 || v < r.speeds[i-1]; });
   });
   if (allOk) msgs.push("2 顆星共 " + routes2.length + " 條可行路線，撞邊速度逐段下降");
   else { ok = false; msgs.push("2 顆星案例異常"); }
+  /* 完整枚舉回歸（截圖情境）：母球右下 (75,2)、自由目標點
+     (14.9,9.1)、4 m/s 定桿無塞，3 顆星須列出繞桌的
+     右→上→左（上邊接觸點在中袋顎部範圍，帶警告列出）；
+     1–4 顆星枚舉序數 4/12/36/108 全覆蓋 */
+  var wrapTarget = {id:"free", label:"目標點", x:14.9, y:9.1,
+    type:"free", free:true, ax:0, ay:1, mouth:5};
+  var wrapParams = {speed:4, ballState:"roll", englishSign:0,
+    englishStrength:0, englishAbsolute:true, followSigned:0,
+    verticalSpin:true, e:defParams.e, mu:defParams.mu,
+    lockMirror:false, speedShrink:DEFAULT_SPEED_SHRINK,
+    englishSpeedRemain:DEFAULT_ENGLISH_SPEED_REMAIN,
+    reverseEnglishRatio:DEFAULT_REVERSE_ENGLISH_RATIO,
+    cushionSpinCap:DEFAULT_CUSHION_SPIN_CAP,
+    clothDecel:CLOTH_DECEL, ballRestitution:BALL_E};
+  var wrapRoutes = enumerateRoutes({x:75,y:2}, wrapTarget, 3,
+    function(seq){
+      return solveRealSequence({x:75,y:2}, wrapTarget, seq, wrapParams);
+    });
+  var wrapSeqs = [1,2,3,4].map(function(n){
+    var count = 0;
+    enumerateRoutes({x:75,y:2}, wrapTarget, n, function(){ count++; return []; });
+    return count;
+  });
+  var hasWrap = wrapRoutes.some(function(r){
+    return r.seqKey === "right>top>left";
+  });
+  if (hasWrap && wrapSeqs.join("/") === "4/12/36/108")
+    msgs.push("完整枚舉 1–4 顆星 " + wrapSeqs.join("/") +
+      " 序，截圖情境 3 顆星含右→上→左繞桌路線（共 " +
+      wrapRoutes.length + " 條）");
+  else { ok = false; msgs.push("完整枚舉異常 seqs=" + wrapSeqs.join("/") +
+    " 右→上→左=" + hasWrap + " routes=" +
+    wrapRoutes.map(function(r){ return seqLabel(r.seq); }).join("、")); }
   /* 母球：直球跟桿洗袋方向、拉桿回拉、定桿停在假想球附近；切球定桿走切線 */
   var nDir = {x:0.894, y:0.447};
   var ghostS = {x:70 - nDir.x*2*BALL_R, y:35 - nDir.y*2*BALL_R};
