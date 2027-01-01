@@ -216,7 +216,7 @@
   .settings-group + .settings-group{border-top:1px dashed var(--line);margin-top:12px;padding-top:12px}
   .settings-group .toggle-row{margin-top:0}
   .settings-group .toggle-row + .toggle-row{margin-top:2px}
-  .aim-angle-control{max-width:360px;margin-top:10px}
+  .restore-note{margin:8px 0;font-size:13px;line-height:1.6;color:var(--muted);white-space:pre-line}
   /* 路線結果與球位置都關閉時側欄整欄收起，主畫面放寬不留空卡 */
   aside.panel[hidden]{display:none}
   @media (min-width:980px){.layout.side-hidden{grid-template-columns:minmax(0,1fr)}}
@@ -312,7 +312,7 @@
   .strike-reset{border:1px solid var(--line);background:var(--chip);
     color:var(--text);border-radius:999px;padding:4px 13px;font-weight:700;
     font-size:13px;min-height:36px}
-  /* 第一人稱假想球瞄準圖（俯角可調 0–30°，環境設定）：面板只放圖形，
+  /* 假想球瞄準圖（固定平面）：面板只放圖形，
      標題/統計/圖例在下方文字區 */
   .aim-panel{grid-area:aim;min-width:0;width:100%;max-width:560px;justify-self:center;
     border:1px solid var(--line);border-radius:12px;
@@ -348,11 +348,6 @@
     .aim-stats{font-size:13px}
     .aim-legend{font-size:12.5px}
   }
-  /* 環境設定俯角即時預覽：拖滑桿當下就看得到壓縮變化，
-     不必捲到下方瞄準圖（母球顆星模式瞄準圖還會隱藏） */
-  .aim-angle-preview{margin-top:6px;border:1px solid var(--line);
-    border-radius:10px;overflow:hidden;background:#0d5c3f}
-  .aim-angle-preview svg{display:block;width:100%;height:auto}
   .aim-placeholder{display:flex;flex-direction:column;gap:8px;align-items:center;
     justify-content:center;height:100%;min-height:96px;
     color:var(--muted);font-weight:700;line-height:1.55;font-size:13px}
@@ -457,11 +452,6 @@
               <label class="toggle"><input type="checkbox" id="showBallPosToggle"> 顯示球位置設定</label>
               <label class="toggle"><input type="checkbox" id="showDiamondToggle"> 鑽石公式驗證</label>
             </div>
-            <div class="phys-control aim-angle-control">
-              <div class="phys-label"><label for="aimAngleRange">第一人稱視角角度</label><output id="aimAngleVal"></output></div>
-              <input type="range" id="aimAngleRange" min="0" max="30" step="1" aria-label="第一人稱瞄準視角俯角，0 度平視，最高 30 度斜下俯視">
-              <div class="aim-angle-preview" id="aimAnglePreview" aria-hidden="true"></div>
-            </div>
           </section>
           <section class="settings-group" aria-label="物理設定">
             <h3 class="settings-title">物理設定</h3>
@@ -494,6 +484,10 @@
               <div class="phys-control">
                 <div class="phys-label"><label for="reverseRatioRange">逆塞效應（順塞比例）</label><output id="reverseRatioVal"></output></div>
                 <input type="range" id="reverseRatioRange" min="30" max="100" step="1" aria-label="逆塞顆星角度改變為順塞的百分比，預設六十五，三十到一百，再疊加逆塞小邊夾角衰減與球速衰減">
+              </div>
+              <div class="phys-control">
+                <div class="phys-label"><label for="cushionSpinCapRange">庫邊帶塞上限</label><output id="cushionSpinCapVal"></output></div>
+                <input type="range" id="cushionSpinCapRange" min="30" max="100" step="1" aria-label="庫邊誘發側旋累積上限，滿塞百分比，預設六十五，接近上限增量遞減不無限放大">
               </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="spinTransferRange">子球旋轉傳遞基準</label><output id="spinTransferVal"></output></div>
@@ -537,6 +531,16 @@
             </div>
             <div class="toggle-row">
               <label class="toggle"><input type="checkbox" id="mirrorLockToggle"> 鎖定 k＝1（鏡像）</label>
+            </div>
+          </section>
+          <section class="settings-group" aria-label="恢復預設">
+            <button class="tool-btn" id="restoreDefaultsBtn" type="button">恢復預設</button>
+            <div id="restoreConfirm" hidden>
+              <p class="restore-note" id="restoreConfirmText"></p>
+              <div class="toggle-row">
+                <button class="tool-btn primary" id="restoreConfirmBtn" type="button">確認恢復</button>
+                <button class="tool-btn" id="restoreCancelBtn" type="button">取消</button>
+              </div>
             </div>
           </section>
         </div>
@@ -838,6 +842,12 @@ var DEFAULT_ENGLISH_SPEED_REMAIN = 0.30; /* 3 m/s 基準塞效應剩餘比例（
 var DEFAULT_REVERSE_ENGLISH_RATIO = 0.65; /* 逆塞角度改變抓順塞的比例（物理設定可調） */
 var REVERSE_ENGLISH_RATIO_MIN = 0.30;
 var REVERSE_ENGLISH_RATIO_MAX = 1.00;
+var DEFAULT_CUSHION_SPIN_CAP = 0.65; /* 庫邊帶塞上限：誘發側旋正規化
+                                        上限（滿塞=1，表面速度上限約
+                                        1.5×0.65≈0.98×球速），物理
+                                        設定可調 30–100% */
+var CUSHION_SPIN_CAP_MIN = 0.30;
+var CUSHION_SPIN_CAP_MAX = 1.00;
 var XMIN = BALL_R, XMAX = TABLE_W - BALL_R, YMIN = BALL_R, YMAX = TABLE_H - BALL_R;
 
 var POCKETS = [
@@ -865,6 +875,7 @@ var DEFAULTS = {
   follow:"stun", followStrength:0.8,
   restitution:0.80, friction:0.20, lockMirror:false, speedShrink:DEFAULT_SPEED_SHRINK, englishSpeedRemain:DEFAULT_ENGLISH_SPEED_REMAIN,
   reverseEnglishRatio:DEFAULT_REVERSE_ENGLISH_RATIO,
+  cushionSpinCap:DEFAULT_CUSHION_SPIN_CAP,
   clothDecel:CLOTH_DECEL, ballRestitution:BALL_E, cutLimitMinDeg:DEFAULT_CUT_LIMIT_DEG,
   followFullDeg:DEFAULT_FOLLOW_FULL_DEG,
   followZeroDeg:DEFAULT_FOLLOW_ZERO_DEG,
@@ -895,6 +906,7 @@ var state = {
   lockMirror:DEFAULTS.lockMirror, speedShrink:DEFAULTS.speedShrink,
   englishSpeedRemain:DEFAULTS.englishSpeedRemain,
   reverseEnglishRatio:DEFAULTS.reverseEnglishRatio,
+  cushionSpinCap:DEFAULTS.cushionSpinCap,
   clothDecel:DEFAULTS.clothDecel, ballRestitution:DEFAULTS.ballRestitution,
   cutLimitMinDeg:DEFAULTS.cutLimitMinDeg,
   followFullDeg:DEFAULTS.followFullDeg,
@@ -907,7 +919,7 @@ var state = {
      母球走位/帶開球進模式時預設顯示；顯示設定開關可隨時切換 */
   showAngles:false, showMirror:true, showRack:false, showTableText:false,
   showKBadge:true, showBallBadge:true, aimZoomed:false,
-  showRouteResult:false, showBallPos:false, showDiamondCheck:false, aimAngleDeg:0,
+  showRouteResult:false, showBallPos:false, showDiamondCheck:false,
   showSpinSpeedInfo:false,
   /* 路過三角框反求：目標點預設三角框中心（球區中心約 78.9,25），
      母球路過前顆星數 "any"=不限，或 0（直接）..4 */
@@ -978,6 +990,11 @@ function reverseEnglishRatioValue(){
   if (!isFinite(v)) v = DEFAULT_REVERSE_ENGLISH_RATIO;
   return clamp(v, REVERSE_ENGLISH_RATIO_MIN, REVERSE_ENGLISH_RATIO_MAX);
 }
+function cushionSpinCapValue(){
+  var v = Number(state.cushionSpinCap);
+  if (!isFinite(v)) v = DEFAULT_CUSHION_SPIN_CAP;
+  return clamp(v, CUSHION_SPIN_CAP_MIN, CUSHION_SPIN_CAP_MAX);
+}
 function effectiveCushions(){
   if (state.mode === "bank") return state.cushions;
   if (state.mode === "objbank") return clamp(state.objCushions, 1, 3);
@@ -1031,6 +1048,9 @@ function loadEnvSettings(){
     if (rr !== null) state.reverseEnglishRatio = rr;
     var st = num(env.spinTransferBase, 0, 0.6);
     if (st !== null) state.spinTransferBase = st;
+    var csc = num(env.cushionSpinCap, CUSHION_SPIN_CAP_MIN,
+      CUSHION_SPIN_CAP_MAX);
+    if (csc !== null) state.cushionSpinCap = csc;
     if (typeof env.lockMirror === "boolean") state.lockMirror = env.lockMirror;
     if (typeof env.showKBadge === "boolean") state.showKBadge = env.showKBadge;
     if (typeof env.showBallBadge === "boolean") state.showBallBadge = env.showBallBadge;
@@ -1039,7 +1059,9 @@ function loadEnvSettings(){
     if (typeof env.showDiamondCheck === "boolean") state.showDiamondCheck = env.showDiamondCheck;
     if (typeof env.showTableText === "boolean") state.showTableText = env.showTableText;
     if (typeof env.showSpinSpeedInfo === "boolean") state.showSpinSpeedInfo = env.showSpinSpeedInfo;
-    var aa = num(env.aimAngleDeg, 0, 30);          if (aa !== null) state.aimAngleDeg = aa;
+    if (typeof env.showAngles === "boolean") state.showAngles = env.showAngles;
+    if (typeof env.showMirror === "boolean") state.showMirror = env.showMirror;
+    if (typeof env.showRack === "boolean") state.showRack = env.showRack;
     if (env.ballState === "stun" || env.ballState === "roll") state.ballState = env.ballState;
     if (BALL_BRANDS[env.ballBrand] || env.ballBrand === "custom")
       state.ballBrand = env.ballBrand;
@@ -1064,6 +1086,7 @@ function saveEnvSettings(){
       speedShrink: state.speedShrink, englishSpeedRemain: state.englishSpeedRemain,
       reverseEnglishRatio: reverseEnglishRatioValue(),
       spinTransferBase: spinTransferBaseValue(),
+      cushionSpinCap: cushionSpinCapValue(),
       ballBrand: state.ballBrand,
       customBallDiameterMm: state.customBallDiameterMm,
       customBallWeightG: state.customBallWeightG,
@@ -1076,7 +1099,9 @@ function saveEnvSettings(){
       showDiamondCheck: state.showDiamondCheck,
       showTableText: state.showTableText,
       showSpinSpeedInfo: state.showSpinSpeedInfo,
-      aimAngleDeg: state.aimAngleDeg
+      showAngles: state.showAngles,
+      showMirror: state.showMirror,
+      showRack: state.showRack
     }));
   } catch (err) {}
 }
@@ -1115,62 +1140,11 @@ function applySpinSpeedVisibility(){
   $("speedRow").hidden = !state.showSpinSpeedInfo;
   $("showSpinSpeedToggle").checked = state.showSpinSpeedInfo;
 }
-function aimAngleLabel(){
-  var d = Math.round(clamp(state.aimAngleDeg || 0, 0, 30));
-  return d > 0 ? "俯角 " + d + "°" : "平視 0°";
-}
-/* 環境設定內的俯角即時預覽：與瞄準圖同一套投影（球體垂直
-   半徑 ×cos 角度、球心上移、桌面透視線收攏），拖滑桿立刻變形，
-   不必捲到下方瞄準圖才看得到連動 */
-function renderAimAnglePreview(){
-  var el = $("aimAnglePreview");
-  if (!el) return;
-  var tiltDeg = clamp(state.aimAngleDeg || 0, 0, 30);
-  var cosT = Math.cos(tiltDeg*Math.PI/180), sinT = Math.sin(tiltDeg*Math.PI/180);
-  var R = 27, ry = R*cosT, cy = 44 - tiltDeg*0.32, bandH = 15*cosT;
-  var inset = 62*sinT;
-  el.innerHTML = '<svg viewBox="0 0 220 88" role="img">'
-    + '<rect x="0" y="0" width="220" height="88" fill="#0d5c3f"/>'
-    + '<rect x="0" y="0" width="220" height="'+fmt(bandH,1)+'" fill="#073b28"/>'
-    + '<polygon points="0,88 220,88 '+(220-inset).toFixed(1)+','+fmt(bandH,1)+
-      ' '+inset.toFixed(1)+','+fmt(bandH,1)+'" fill="#ffffff" fill-opacity=".07"/>'
-    + '<line x1="0" y1="88" x2="'+inset.toFixed(1)+'" y2="'+fmt(bandH,1)+
-      '" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.6"/>'
-    + '<line x1="220" y1="88" x2="'+(220-inset).toFixed(1)+'" y2="'+fmt(bandH,1)+
-      '" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.6"/>'
-    + '<line x1="0" y1="'+fmt(cy+ry,1)+'" x2="220" y2="'+fmt(cy+ry,1)+
-      '" stroke="#ffffff" stroke-opacity=".25" stroke-width="1.4"/>'
-    + '<ellipse cx="122" cy="'+fmt(cy+ry-1,1)+'" rx="'+fmt(R*.95,1)+
-      '" ry="'+fmt(3.5+7*sinT,1)+'" fill="#000000" fill-opacity=".35"/>'
-    + '<ellipse cx="122" cy="'+fmt(cy,1)+'" rx="'+R+'" ry="'+fmt(ry,1)+
-      '" fill="#f6c90e" stroke="rgba(0,0,0,.3)" stroke-width="1.4"/>'
-    + '<ellipse cx="122" cy="'+fmt(cy,1)+'" rx="'+fmt(R*.42,1)+
-      '" ry="'+fmt(R*.42*cosT,1)+'" fill="#ffffff"/>'
-    + '<text x="122" y="'+fmt(cy+R*.2*(0.7+0.3*cosT),1)+
-      '" text-anchor="middle" font-size="'+fmt(R*.58*(0.7+0.3*cosT),1)+
-      '" font-weight="900" fill="#141414">9</text>'
-    + '<ellipse cx="92" cy="'+fmt(cy,1)+'" rx="'+R+'" ry="'+fmt(ry,1)+
-      '" fill="none" stroke="#4ade80" stroke-width="3"/>'
-    + '<circle cx="92" cy="'+fmt(cy,1)+'" r="3" fill="#4ade80"/>'
-    + '<text x="212" y="80" text-anchor="end" font-size="13" font-weight="900" ' +
-      'fill="#bbf7d0" stroke="#04150d" stroke-width="3" paint-order="stroke">' +
-      aimAngleLabel() + '</text>'
-    + '</svg>';
-}
-/* 俯角 UI 同步：滑桿位置、數值、預覽、瞄準圖標題一次更新 */
-function syncAimAngleUI(){
-  $("aimAngleRange").value = Math.round(state.aimAngleDeg);
-  $("aimAngleVal").textContent = Math.round(state.aimAngleDeg) + "°" +
-    (state.aimAngleDeg > 0 ? " 俯角" : "（平視）");
-  renderAimAnglePreview();
-  applyAimZoom();
-}
 /* 假想球瞄準圖點擊放大／縮小：放大時全寬顯示，再點恢復並排原尺寸 */
 function applyAimZoom(){
   $("strikeRow").classList.toggle("aim-zoomed", state.aimZoomed);
   $("aimView").setAttribute("aria-pressed", String(state.aimZoomed));
-  $("aimZoomHint").textContent = aimAngleLabel() +
-    (state.aimZoomed ? " · 點圖縮小" : " · 點圖放大");
+  $("aimZoomHint").textContent = state.aimZoomed ? "點圖縮小" : "點圖放大";
 }
 var currentRoutes = [], mirrorRoutes = [], selectedRoute = null, selectedMirror = null, cueSim = null;
 var rackSolutions = [], rackSolutionsSig = null, rackAppliedId = null,
@@ -1223,6 +1197,7 @@ function physicsParams(){
     speedShrink: state.speedShrink, englishSpeedRemain: state.englishSpeedRemain,
     reverseEnglishRatio: reverseEnglishRatioValue(),
     spinTransferBase: spinTransferBaseValue(),
+    cushionSpinCap: cushionSpinCapValue(),
     clothDecel: state.clothDecel,
     ballRestitution: state.ballRestitution,
     followFullDeg: followFullDeg(),
@@ -1317,6 +1292,48 @@ function stoppingDistanceM(v0, followSigned, clothA){
   var a = clothA == null ? CLOTH_DECEL : clothA;
   var info = speedAfterSlide(v0, followSigned, 0, a);
   return info.slideDistM + (a > 0 ? info.vRoll*info.vRoll/(2*a) : Infinity);
+}
+/* 滑動→滾動運動學（模擬滾動動畫用，與 speedAfterSlide 同模型）：
+   滑動期球心以 SLIDE_MU_G 減速（推桿上旋滑差為負則加速），
+   轉滾動後以布面摩擦減速。走完 distInch 的時間與 t 秒時走的
+   距離互為反函數；距離超過停止距離時回傳停止時間/停止距離。
+   動畫瞄準段不可用布面摩擦去除以速度差——定桿滑動減速約
+   1.77 m/s²，是布面摩擦 0.15 的十倍以上，誤用會讓母球
+   飛出檯面再瞬移回假想球，推桿更會得到負時間。 */
+function slideRollPhase(v0, followSigned, clothA){
+  var a = clothA == null ? CLOTH_DECEL : clothA;
+  var info = speedAfterSlide(v0, followSigned, 0, a);
+  var slip0 = info.slip0;
+  return {a:a, v0:Math.max(v0, 0), slip0:slip0,
+          tRoll: Math.abs(slip0) / (3.5 * SLIDE_MU_G),
+          slideDistM: info.slideDistM, vRoll: info.vRoll,
+          stopDistM: info.slideDistM +
+            (a > 0 ? info.vRoll*info.vRoll/(2*a) : Infinity)};
+}
+function slideRollTime(v0, followSigned, distInch, clothA){
+  var ph = slideRollPhase(v0, followSigned, clothA);
+  if (!(ph.v0 > 0)) return 0;
+  var dM = Math.min(Math.max(distInch, 0) * INCH_M, ph.stopDistM);
+  if (dM < ph.slideDistM){
+    var vSq = ph.v0*ph.v0 -
+      2 * SLIDE_MU_G * Math.sign(ph.slip0) * dM;
+    return Math.abs(ph.v0 - Math.sqrt(Math.max(vSq, 0))) / SLIDE_MU_G;
+  }
+  var vSq2 = ph.vRoll*ph.vRoll - 2 * ph.a * (dM - ph.slideDistM);
+  return ph.tRoll + (ph.a > 0
+    ? (ph.vRoll - Math.sqrt(Math.max(vSq2, 0))) / ph.a : 0);
+}
+function slideRollDistanceM(v0, followSigned, t, clothA){
+  var ph = slideRollPhase(v0, followSigned, clothA);
+  if (!(ph.v0 > 0) || !(t > 0)) return 0;
+  var s;
+  if (t <= ph.tRoll){
+    s = ph.v0*t - 0.5 * SLIDE_MU_G * Math.sign(ph.slip0) * t*t;
+  } else {
+    var tau = t - ph.tRoll;
+    s = ph.slideDistM + ph.vRoll*tau - 0.5 * ph.a * tau*tau;
+  }
+  return clamp(s, 0, ph.stopDistM);
 }
 function ballRadiusM(){ return BALL.diameterMm / 2000; }
 /* 偏心距 a（以 R 為單位）產生轉速 ω=5·v·a/(2R²)；a=0.5R、v=2.2
@@ -1875,6 +1892,54 @@ function spinEffectAt(omega, side, utDir){
   var g = (-n.ny) * utDir.x + (n.nx) * utDir.y;
   return clamp(-omega * g, -1, 1);
 }
+/* 庫邊誘發側旋：撞邊時接觸點表面切線滑差
+   slip＝vt＋ωR·g（g=(ẑ×n)·ut，ωR＝1.5·omega·vIn 正規化），
+   庫邊摩擦衝量 Δvt 反滑差方向，量值受 μ(1+e)vn（法線衝量
+   ×摩擦係數）與滑差消除上限 |slip|/3.5（Δslip＝3.5Δvt，
+   含轉動耦合 I=2/5mR²）兩者封頂；角衝量 Δ(ωR)＝2.5·g·Δvt，
+   正規化 Δomega＝(5/3)·g·Δvt/vIn。
+   無塞撞邊也會帶上旋轉：如沿上邊往左走（g=+1）摩擦往右，
+   誘發左塞（omega<0）；下一顆星（下邊 g=−1）同一 omega
+   的 spinEffect 變負＝逆塞，套用逆塞 65%／邊夾角／球速
+   衰減既有規則，逐顆連動。已有塞則摩擦消耗或反轉之，
+   取代舊的固定 ×0.78 衰減。 */
+function cushionSpinAfter(omega, side, utDir, vIn, incidenceDeg, params){
+  if (!(vIn > 1e-6)) return omega;
+  var n = SIDES[side];
+  var g = (-n.ny) * utDir.x + (n.nx) * utDir.y;
+  if (Math.abs(g) < 1e-6) return omega;
+  var incRad = clamp(incidenceDeg == null ? 45 : incidenceDeg, 0, 89) *
+    Math.PI/180;
+  var slip = vIn * Math.sin(incRad) + 1.5 * omega * vIn * g;
+  var mu = params && params.mu != null ? params.mu : DEFAULTS.friction;
+  var e = params && params.e != null ? params.e : DEFAULTS.restitution;
+  var dVt = -Math.sign(slip) * Math.min(
+    mu * (1 + e) * vIn * Math.cos(incRad), Math.abs(slip) / 3.5);
+  /* 高速相對減弱：球速快時反彈主要由法線分量×恢復係數
+     決定，庫邊摩擦接觸時間短，誘發/消耗側旋的相對量隨
+     塞效應速度係數下降（慢速全效、3 m/s 約 62%、4 m/s
+     約 58%），與塞踢角高速衰減、反彈縮減連動一致 */
+  var speedFactor = 0.45 + 0.55 * englishSpeedFactor(vIn,
+    params && params.englishSpeedRemain);
+  var dOmega = (5/3) * g * dVt / vIn * speedFactor;
+  /* 飽和上限：連續相鄰顆星同向放大側旋時，增量乘
+     (1−(omega/cap)²) 遞減，|omega| 漸近 cap（預設 65%，
+     表面速度約 0.98×球速）不無限放大；消耗/反轉方向
+     不折減，打點滿塞（|omega|=1）仍正常被摩擦消耗。
+     段間滾動距離衰減與撞邊摩擦損失另行套用。 */
+  var cap = params && params.cushionSpinCap != null
+    ? clamp(params.cushionSpinCap, CUSHION_SPIN_CAP_MIN,
+        CUSHION_SPIN_CAP_MAX)
+    : DEFAULT_CUSHION_SPIN_CAP;
+  if (dOmega * omega > 0)
+    dOmega *= clamp(1 - Math.pow(omega / cap, 2), 0, 1);
+  return clamp(omega + dOmega, -1, 1);
+}
+function omegaEnglishText(omega){
+  if (omega > 0.03) return "右塞 " + Math.round(omega*100) + "%";
+  if (omega < -0.03) return "左塞 " + Math.round(-omega*100) + "%";
+  return "近無塞";
+}
 function propagateReal(start, pocket, seq, params, firstContact){
   var contacts = [firstContact], angles = [], ks = [], speeds = [], Ts = [];
   var speedOuts = [], segDecels = [];
@@ -1973,11 +2038,16 @@ function propagateReal(start, pocket, seq, params, firstContact){
     } else {
       kk = cushionK(vIn, spinEffect, stun, params, incDeg);
     }
+    /* 庫邊誘發/消耗側旋：撞後 omega 更新，下一顆星以新
+       omega 判定順/逆塞（無塞撞邊也會帶上旋轉逐顆連動） */
+    var omegaAfterC = cushionSpinAfter(omega, seq[i], utDir, vIn,
+      incDeg, params);
     angles.push({incidence: incDeg, reflection: Math.abs(kk.reflDeg),
                  k: kk.k, spinDelta: kk.delta, followDelta: kk.followDelta || 0,
                  vertEff: kk.vertEff || 0, slideEff: kk.slideEff || 0,
                  retentionFactor: kk.retentionFactor || 1,
                  speedDelta: kk.speedDelta,
+                 spinEffect: spinEffect, omegaAfter: omegaAfterC,
                  reverseFactor: kk.reverseFactor, edgeDeg: kk.edgeDeg,
                  englishSpeedFactor: kk.englishSpeedFactor,
                  baseReflection: kk.baseReflDeg});
@@ -1999,7 +2069,7 @@ function propagateReal(start, pocket, seq, params, firstContact){
            y: -Math.cos(kickRad)*n.ny + Math.sin(kickRad)*kick.y};
     }
     var vOut = kk.vOut;   /* 撞邊必耗能：≤0.96×撞前 */
-    var omegaAfter = omega * 0.78,
+    var omegaAfter = omegaAfterC,
         stunAfter = stun * (params.objectBank ? 0.4 : 0.45);
     if (i < seq.length - 1){
       var nxt = rayHitSide(current, w, seq[i+1]);
@@ -2011,7 +2081,7 @@ function propagateReal(start, pocket, seq, params, firstContact){
       /* 子球側旋衰減以剛走完的段長計，與 simulateObjectActual 一致；
          母球顆星以下一段長計（鑽石公式校準不動） */
       omega = omegaAfter * Math.exp(
-        -(params.objectBank ? segLen * INCH_M : travelM)/3.5);
+        -(params.objectBank ? segLen * INCH_M : travelM)/3.0);
       stun = params.objectBank ? stunAfter
         : stunAfter * Math.exp(-travelM/1.4);
       if (params.verticalSpin || params.objectBank)
@@ -2224,19 +2294,22 @@ function simulateBankForward(start, aimPoint, params, maxCushions){
       nextHitEst ? nextHitEst.t : 40, vIn * 0.8);
     var kk = cushionK(vIn, spinEffect, stun, params, incDeg);
     contacts.push({x:hit.point.x, y:hit.point.y, side:hit.side});
+    var omegaAfterF = cushionSpinAfter(omega, hit.side, utDir, vIn,
+      incDeg, params);
     angles.push({incidence:incDeg, reflection:Math.abs(kk.reflDeg),
                  k:kk.k, spinDelta:kk.delta, followDelta:kk.followDelta || 0,
+                 spinEffect:spinEffect, omegaAfter:omegaAfterF,
                  speedIn:vIn, speedOut:kk.vOut});
     var reflRad = kk.reflDeg * Math.PI/180;
     dir = {x:-Math.cos(reflRad)*n.nx + Math.sin(reflRad)*utDir.x,
            y:-Math.cos(reflRad)*n.ny + Math.sin(reflRad)*utDir.y};
     pos = {x:hit.point.x, y:hit.point.y};
     v = kk.vOut;
-    omega *= 0.78;
+    omega = omegaAfterF;
     if (i < maxCushions - 1){
       var nxt = rayBoundaryHit(pos, dir);
       if (!nxt) return null;
-      omega *= Math.exp(-nxt.t*INCH_M/3.5);
+      omega *= Math.exp(-nxt.t*INCH_M/3.0);
       if (params.verticalSpin) vertState = decayVertState(vertState, nxt.t);
     }
   }
@@ -2264,13 +2337,14 @@ function diamondBenchmarks(){
   var base = physicsParams();
   var cacheKey = [base.e, base.mu, base.speedShrink,
     base.englishSpeedRemain, base.reverseEnglishRatio,
-    base.clothDecel, base.ballRestitution].join("|");
+    base.cushionSpinCap, base.clothDecel, base.ballRestitution].join("|");
   if (diamondBenchCache.key === cacheKey) return diamondBenchCache.value;
   var params = {speed:1.8, ballState:"roll", englishSign:1,
     englishStrength:0.5, followSigned:0.5, verticalSpin:true,
     e:base.e, mu:base.mu, lockMirror:false, speedShrink:base.speedShrink,
     englishSpeedRemain:base.englishSpeedRemain,
-    reverseEnglishRatio:base.reverseEnglishRatio, clothDecel:base.clothDecel,
+    reverseEnglishRatio:base.reverseEnglishRatio,
+    cushionSpinCap:base.cushionSpinCap, clothDecel:base.clothDecel,
     ballRestitution:base.ballRestitution};
   function corner5(D, F){
     var dPoint = D >= 5 ? {x:0, y:(D-5)*12.5}
@@ -2782,10 +2856,13 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
       params, incDeg);
     params.verticalSpin = savedVertSpinO;
     vertPost = {eff: vertState.eff * 0.79, slide: vertState.slide * 0.3};
+    var omegaAfterO = cushionSpinAfter(omega, hitSide, utDir, vIn,
+      incDeg, params);
     angles.push({incidence: incDeg, reflection: Math.abs(kk.reflDeg), k: kk.k,
                  spinDelta: kk.delta, followDelta: kk.followDelta || 0,
                  vertEff: kk.vertEff || 0, slideEff: kk.slideEff || 0,
                  speedDelta: kk.speedDelta,
+                 spinEffect: spinEffect, omegaAfter: omegaAfterO,
                  reverseFactor: kk.reverseFactor, edgeDeg: kk.edgeDeg,
                  englishSpeedFactor: kk.englishSpeedFactor,
                  baseReflection: kk.baseReflDeg});
@@ -2802,7 +2879,7 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
            y: -Math.cos(kickRad)*sn.ny + Math.sin(kickRad)*kick.y};
     }
     v = kk.vOut;   /* 撞邊必耗能：≤0.96×撞前 */
-    omega *= 0.78 * Math.exp(-eventT*INCH_M/3.5);
+    omega = omegaAfterO * Math.exp(-eventT*INCH_M/3.0);
     pos = contact;
     if (iter === 6) points.push({x: pos.x + d.x*6, y: pos.y + d.y*6});
   }
@@ -2968,16 +3045,21 @@ function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength
              y: -Math.cos(kr)*sn.ny + Math.sin(kr)*kick.y};
       }
       var vOut = ck.vOut;   /* 撞邊必耗能：≤0.96×撞前，塞只能少量轉換旋轉能 */
+      /* 庫邊誘發/消耗側旋：無塞撞邊帶上旋轉，下一顆星
+         以新 omega 判定順/逆塞逐顆連動 */
+      var omAfter = cushionSpinAfter(om, side, utDir, speedIn,
+        incDeg, params);
       contacts.push({x:contact.x, y:contact.y, side:side, incidence:incDeg,
         reflection:reflDeg, delta:ck.delta, k:ck.k, speed:speedIn,
         speedDelta:ck.speedDelta, reverseFactor:ck.reverseFactor,
         englishSpeedFactor:ck.englishSpeedFactor,
+        spinEffect:spinEffect, omegaAfter:omAfter,
         edgeDeg:ck.edgeDeg, baseReflection:ck.baseReflDeg, speedOut:vOut,
         inDir:{x:v.x/speedIn, y:v.y/speedIn}, t:t});
       seq.push(side);
       v = {x:w.x*vOut, y:w.y*vOut};
       q = {x:-v.x, y:-v.y};
-      om *= 0.78;
+      om = omAfter;
       pos = {x: contact.x + w.x*0.02, y: contact.y + w.y*0.02};
       endSpeed = vOut;
       if (contacts.length >= 10) break;
@@ -3410,6 +3492,7 @@ function solveRackTarget(opts){
     englishSpeedRemain:params.englishSpeedRemain,
     reverseEnglishRatio:params.reverseEnglishRatio,
     spinTransferBase:params.spinTransferBase,
+    cushionSpinCap:params.cushionSpinCap,
     clothDecel:params.clothDecel, ballRestitution:params.ballRestitution};
   if (!route)
     return {solutions:[], best:null, thetaDeg:null, evaluated:0,
@@ -3588,6 +3671,7 @@ function rackSignature(){
     fmt(state.rackTarget.x,2), fmt(state.rackTarget.y,2), state.rackCushions,
     state.restitution, state.friction, fmt(state.speedShrink,3),
     fmt(state.englishSpeedRemain,3), fmt(reverseEnglishRatioValue(),3),
+    fmt(cushionSpinCapValue(),3),
     state.ballBrand,
     fmt(BALL.diameterMm,2), fmt(BALL.massKg,4),
     state.clothDecel, state.ballRestitution, cutMinDeg(),
@@ -3728,7 +3812,8 @@ function caromSignature(){
   return pts + "|" + caromDesiredOrder().join(">") + "|" +
     [state.restitution, state.friction, state.clothDecel,
     state.speedShrink, state.englishSpeedRemain, state.reverseEnglishRatio,
-    spinTransferBaseValue(), state.ballRestitution, BALL.diameterMm]
+    spinTransferBaseValue(), cushionSpinCapValue(),
+    state.ballRestitution, BALL.diameterMm]
     .map(function(v){ return fmt(v,4); }).join(",");
 }
 function caromRouteColor(sol){
@@ -3775,12 +3860,14 @@ function simulateCarom(cand, keepPath){
     q:{x:-1.5*cand.followSigned*cand.speed*aimDir.x,
        y:-1.5*cand.followSigned*cand.speed*aimDir.y},
     omega:cand.englishSigned, hit:true, dropped:null, travel:0,
+    lastMoveT:0, droppedT:null,
     samples:[{x:state.cue.x, y:state.cue.y, t:0}]
   }];
   CAROM_BALLS.forEach(function(m){
     var p = caromBallPos(m.id);
     balls.push({id:m.id, pos:{x:p.x, y:p.y}, v:{x:0,y:0}, q:{x:0,y:0},
       omega:0, hit:false, dropped:null, travel:0,
+      lastMoveT:0, droppedT:null,
       samples:[{x:p.x, y:p.y, t:0}]});
   });
   var order = [], hitInfos = [], cueContacts = [], cueSeq = [];
@@ -3814,6 +3901,7 @@ function simulateCarom(cand, keepPath){
       }
       b.pos = {x:b.pos.x + b.v.x*dt/INCH_M, y:b.pos.y + b.v.y*dt/INCH_M};
       b.travel += ballSpeed(b) * dt / INCH_M;
+      if (ballSpeed(b) > 0.05) b.lastMoveT = t;
       b.omega *= Math.exp(-ballSpeed(b)*dt/8);
       /* 落袋 */
       for (var pi=0; pi<POCKETS.length; pi++){
@@ -3821,6 +3909,7 @@ function simulateCarom(cand, keepPath){
         if (dist(b.pos, pk) < 2.7 &&
             b.v.x*(pk.x-b.pos.x) + b.v.y*(pk.y-b.pos.y) > 0){
           b.dropped = pk;
+          b.droppedT = t;
           b.pos = {x:pk.x, y:pk.y};
           b.v = {x:0,y:0}; b.q = {x:0,y:0};
           if (b.id === "cue") scratch = pk; else droppedTarget = pk;
@@ -3852,6 +3941,7 @@ function simulateCarom(cand, keepPath){
           var graze = pocketCapture(b.pos, vHat, 0);
           if (graze){
             b.dropped = graze.pocket;
+            b.droppedT = t;
             b.pos = {x:clamp(b.pos.x + vHat.x*graze.s, 0, TABLE_W),
                      y:clamp(b.pos.y + vHat.y*graze.s, 0, TABLE_H)};
             b.v = {x:0,y:0}; b.q = {x:0,y:0};
@@ -3890,22 +3980,29 @@ function simulateCarom(cand, keepPath){
             wDir = {x:-Math.cos(kr)*sn.nx + Math.sin(kr)*kick.x,
                     y:-Math.cos(kr)*sn.ny + Math.sin(kr)*kick.y};
           }
+          var bOmegaAfter = cushionSpinAfter(b.omega, side, utDir,
+            spIn, incDeg, params);
           if (b.id === "cue"){
             cueContacts.push({x:b.pos.x, y:b.pos.y, side:side,
               incidence:incDeg, reflection:Math.abs(kk.reflDeg),
               delta:kk.delta, followDelta:kk.followDelta || 0,
+              spinEffect:spinEffectAt(b.omega, side, utDir),
+              omegaAfter:bOmegaAfter,
               k:kk.k, speed:spIn, speedOut:kk.vOut, t:t});
             cueSeq.push(side);
           }
           b.v = {x:wDir.x*kk.vOut, y:wDir.y*kk.vOut};
           b.q = {x:-b.v.x, y:-b.v.y};
-          b.omega *= 0.78;
+          b.omega = bOmegaAfter;
           b.pos = {x:b.pos.x + wDir.x*0.03, y:b.pos.y + wDir.y*0.03};
         }
       }
       if (keepPath || b.id === "cue"){
         var lastS = b.samples[b.samples.length-1];
-        if (dist(b.pos, lastS) > 0.7)
+        /* 距離或時間任一到門檻就取樣：慢速爬行段樣本間隔
+           不拉長到數秒，動畫插值才不會假裝球還在慢慢爬 */
+        if (dist(b.pos, lastS) > 0.7 ||
+            (t - lastS.t > 0.25 && dist(b.pos, lastS) > 0.05))
           b.samples.push({x:b.pos.x, y:b.pos.y, t:t});
       }
     }
@@ -3998,11 +4095,21 @@ function simulateCarom(cand, keepPath){
       break;
     }
   }
+  var animDuration = 0;
   balls.forEach(function(b){
+    /* 最終樣本時間＝球實際停下（或落袋）的時刻，不是模擬
+       結束時刻；否則已停的球會在動畫裡爬行數秒到停點 */
+    var endT = b.droppedT != null ? b.droppedT
+      : Math.min(t, Math.max(b.lastMoveT, 0));
+    if (endT > animDuration) animDuration = endT;
     var last = b.samples[b.samples.length-1];
     if (dist(b.pos, last) > 0.05)
-      b.samples.push({x:b.pos.x, y:b.pos.y, t:t});
+      b.samples.push({x:b.pos.x, y:b.pos.y,
+                      t:Math.max(endT, last.t)});
   });
+  if (successT != null)
+    animDuration = Math.max(animDuration, Math.min(t, successT + 0.3));
+  animDuration = Math.min(Math.max(animDuration, 0.1), t);
   var unhitMiss = Infinity;
   CAROM_BALLS.forEach(function(m){
     var bb = balls.filter(function(x){ return x.id === m.id; })[0];
@@ -4020,7 +4127,8 @@ function simulateCarom(cand, keepPath){
       red2:{x:balls[3].pos.x, y:balls[3].pos.y}},
     ballTravel:{yellow:balls[1].travel, red1:balls[2].travel,
                 red2:balls[3].travel},
-    duration:t, scratch:scratch, droppedTarget:droppedTarget,
+    duration:t, animDuration:animDuration,
+    scratch:scratch, droppedTarget:droppedTarget,
     cueStopped:cueStopped, unhitMiss:unhitMiss,
     aimDir:aimDir, aimDist:aimDist
   };
@@ -4128,6 +4236,7 @@ function solveCarom(){
       cueContacts:full.cueContacts, cueSamples:full.cueSamples,
       ballSamples:full.ballSamples, ballStops:full.ballStops,
       ballTravel:full.ballTravel, duration:full.duration,
+      animDuration:full.animDuration,
       aimDir:full.aimDir
     };
   });
@@ -4961,6 +5070,7 @@ function update(preserveSeq){
       englishSpeedRemain:params.englishSpeedRemain,
       reverseEnglishRatio:params.reverseEnglishRatio,
       spinTransferBase:params.spinTransferBase,
+      cushionSpinCap:params.cushionSpinCap,
       clothDecel:params.clothDecel, ballRestitution:params.ballRestitution,
       verticalSpin:false,
       objectBank:{cue:{x:state.cue.x, y:state.cue.y},
@@ -5295,9 +5405,8 @@ function renderStrike(){
       : "";
 }
 
-/* ---- 第一人稱瞄準視角（俯角可調 0–30°，環境設定） ----
-   視線沿母球→修正後假想球（實際瞄準線）；0° 平視正圓，俯角
-   越大球體垂直壓縮 cos(角度)、桌面線與去向箭頭同步投影，
+/* ---- 假想球瞄準視角（固定平面） ----
+   視線沿母球→修正後假想球（實際瞄準線）；球體正圓，
    球心同高，前後距不影響畫面位置，只看橫向偏距。
    與打點設定並排，寬約原全寬一半。
    覆蓋厚度＝1−橫向偏距/球徑（半球＝偏距一個半徑，切球角 30°）；
@@ -5344,24 +5453,19 @@ function renderAimView(){
   }
   var relObj = rel(state.ball), relGhost = rel(cueSim.ghost);
   var ov = overlapInfo(relObj.lat), ovRaw = overlapInfo(relObj.lat - relGhost.lat);
-  /* 三個球心同高（compY），橫向位置只由 lat 決定；
-     俯角 tiltDeg 把球體垂直半徑壓成 ry=Rpx·cos(tilt)，球心略上移露出桌面。
+  /* 三個球心同高（compY），橫向位置只由 lat 決定。
      viewBox 裁切左右空白（x 32–228）並放大球體，讓子球與假想球
      佔滿圖框寬度；裁切範圍固定，拖曳時版面高度不跳動，
      圖內標籤座標都 clamp 在裁切範圍內不被切掉 */
   var Rpx = 46, scale = Rpx / BALL_R;
-  var tiltDeg = clamp(state.aimAngleDeg || 0, 0, 30);
-  var cosT = Math.cos(tiltDeg * Math.PI/180), ry = Rpx * cosT;
-  var sinT = Math.sin(tiltDeg * Math.PI/180);
-  var bandH = 24 * cosT;
-  var compX = 130 - relObj.lat*scale/2, compY = 82 - tiltDeg*0.45;
+  /* 固定平面（0°）：球體不壓縮 ry=Rpx */
+  var cosT = 1, ry = Rpx, sinT = 0, bandH = 24;
+  var compX = 130 - relObj.lat*scale/2, compY = 82;
   var rulerY = compY + ry + 14;
   var objX = compX + relObj.lat*scale, objY = compY;
   var ghostX = compX + relGhost.lat*scale, ghostY = compY;
   var color = BALL_COLORS[state.ballNo];
-  var s = '<svg viewBox="32 0 196 172" role="img" aria-label="第一人稱' +
-    (tiltDeg > 0 ? "俯角" + Math.round(tiltDeg) + "度" : "平視") +
-    '瞄準視角：假想球覆蓋子球約' +
+  var s = '<svg viewBox="32 0 196 172" role="img" aria-label="假想球瞄準視角：假想球覆蓋子球約' +
     ov.name + '，厚度' + Math.round(ov.thickness*100) + '%，' +
     compensationText(cueSim.compDist, cueSim.compLat) + '">';
   s += '<defs>'
@@ -5371,33 +5475,15 @@ function renderAimView(){
     + '<clipPath id="aimObjClip"><ellipse cx="'+fmt(objX,1)+'" cy="'+fmt(objY,1)+'" rx="'+Rpx+'" ry="'+fmt(ry,1)+'"/></clipPath>'
     + '</defs>';
   s += '<rect x="0" y="0" width="260" height="172" fill="url(#aimCloth)"/>';
-  /* 遠端顆星帶與桌面線：俯角越大顆星帶越薄、桌面線隨球底上移 */
+  /* 遠端顆星帶與桌面線 */
   s += '<rect x="0" y="0" width="260" height="'+fmt(bandH,1)+'" fill="#073b28"/>'
     + '<line x1="0" y1="'+fmt(bandH,1)+'" x2="260" y2="'+fmt(bandH,1)+'" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.5"/>'
     + '<rect x="0" y="'+fmt(compY+ry,1)+'" width="260" height="'+fmt(172-compY-ry,1)+'" fill="#0a4a32" fill-opacity=".55"/>'
     + '<line x1="0" y1="'+fmt(compY+ry,1)+'" x2="260" y2="'+fmt(compY+ry,1)+'" stroke="#ffffff" stroke-opacity=".2" stroke-width="1.5"/>';
-  /* 桌面透視：俯角越大，桌面平面越展開——左右邊線往地平線收攏、
-     前方布面橫線間距拉開，讓 0° 與 30° 一眼可辨（不只球體壓縮） */
-  if (tiltDeg > 0){
-    var inset = 78*sinT;
-    s += '<polygon points="32,172 228,172 '+fmt(228-inset,1)+','+fmt(bandH,1)+
-      ' '+fmt(32+inset,1)+','+fmt(bandH,1)+'" fill="#ffffff" fill-opacity=".06"/>';
-    s += '<line x1="32" y1="172" x2="'+fmt(32+inset,1)+'" y2="'+fmt(bandH,1)+
-      '" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.8"/>';
-    s += '<line x1="228" y1="172" x2="'+fmt(228-inset,1)+'" y2="'+fmt(bandH,1)+
-      '" stroke="#ffffff" stroke-opacity=".3" stroke-width="1.8"/>';
-    for (var gl=1; gl<=3; gl++){
-      var gy = compY+ry + (172-compY-ry)*(gl*gl)/12;
-      var gx = inset*(172-gy)/Math.max(1,172-bandH);
-      s += '<line x1="'+fmt(32+gx,1)+'" y1="'+fmt(gy,1)+'" x2="'+fmt(228-gx,1)+
-        '" y2="'+fmt(gy,1)+'" stroke="#ffffff" stroke-opacity=".14" stroke-width="1.4"/>';
-    }
-  }
-
   /* 子球出發方向箭頭 */
   var od = cueSim.objectDir;
   var ang = Math.atan2(od.x*right.x + od.y*right.y, od.x*fwd.x + od.y*fwd.y);
-  var adx = Math.sin(ang), ady = -Math.cos(ang) * cosT; /* 去向箭頭垂直分量同俯角投影 */
+  var adx = Math.sin(ang), ady = -Math.cos(ang) * cosT; 
   var ax1 = objX + adx*(Rpx+4), ay1 = objY + ady*(Rpx+4);
   var ax2 = clamp(objX + adx*(Rpx+24), 44, 216), ay2 = clamp(objY + ady*(Rpx+24), 20, 148);
   s += '<line x1="'+fmt(ax1,1)+'" y1="'+fmt(ay1,1)+'" x2="'+fmt(ax2,1)+'" y2="'+fmt(ay2,1)+
@@ -5413,7 +5499,7 @@ function renderAimView(){
   s += '<line x1="'+fmt(compX,1)+'" y1="172" x2="'+fmt(compX,1)+'" y2="'+fmt(compY+ry+4,1)+
     '" stroke="#ffffff" stroke-opacity=".8" stroke-width="2" stroke-dasharray="5 4"/>';
 
-  /* 子球（號碼球樣式，俯角時垂直壓縮） */
+  /* 子球（號碼球樣式） */
   s += '<ellipse cx="'+fmt(objX+4,1)+'" cy="'+fmt(objY+ry-2,1)+'" rx="'+fmt(Rpx*(.9+.18*sinT),1)+'" ry="'+fmt(5+8*sinT,1)+'" fill="#000000" fill-opacity=".35"/>';
   if (state.ballNo === 9){
     s += '<ellipse cx="'+fmt(objX,1)+'" cy="'+fmt(objY,1)+'" rx="'+Rpx+'" ry="'+fmt(ry,1)+'" fill="#ffffff"/>';
@@ -5484,10 +5570,6 @@ function renderAimView(){
   if (cueSim.impossible)
     s += '<text x="130" y="17" text-anchor="middle" font-size="13" font-weight="900" fill="#fecaca" ' +
       'stroke="#7f1d1d" stroke-width="3.5" paint-order="stroke">θ '+fmt(cueSim.thetaDeg,0)+'° 小於 '+cutMinDeg()+'°，無法進袋</text>';
-  /* 目前俯角直接標在圖內右下，拖滑桿時數字與圖形同步 */
-  s += '<text x="222" y="166" text-anchor="end" font-size="12.5" font-weight="900" ' +
-    'fill="#bbf7d0" stroke="#04150d" stroke-width="3" paint-order="stroke">' +
-    aimAngleLabel() + '</text>';
   s += '</svg>';
   $("aimView").innerHTML = s;
 
@@ -5573,8 +5655,9 @@ function renderControls(){
   $("orientBtn").textContent = state.orient === "vertical" ? "橫式顯示" : "直式放大";
   var timing = animationTiming();
   $("playBtn").disabled = isCarom()
-    ? !(caromSolutions.length && caromAppliedId)
+    ? !(caromSolutions.length && caromAppliedId) || !!caromSolveTimer
     : (!selectedRoute || !timing || timing.totalReal <= 0 ||
+       !!rackSolveTimer ||
        (isCueMode() && cueSim && cueSim.impossible));
 
   var activePos = isCarom()
@@ -5629,6 +5712,9 @@ function renderControls(){
   $("reverseRatioRange").value = Math.round(reverseEnglishRatioValue() * 100);
   $("reverseRatioVal").textContent =
     Math.round(reverseEnglishRatioValue() * 100) + "%（順塞 100%）";
+  $("cushionSpinCapRange").value = Math.round(cushionSpinCapValue() * 100);
+  $("cushionSpinCapVal").textContent =
+    Math.round(cushionSpinCapValue() * 100) + "%（滿塞=100%）";
   $("spinTransferRange").value = Math.round(spinTransferBaseValue() * 100);
   $("spinTransferVal").textContent =
     Math.round(spinTransferBaseValue() * 100) + "%（慢 " +
@@ -5659,7 +5745,7 @@ function renderControls(){
   $("followZeroRange").value = followZeroDeg();
   $("followZeroVal").textContent = "θ ≤ " + followZeroDeg() + "° · 0%";
   $("mirrorLockToggle").checked = state.lockMirror;
-  syncAimAngleUI();
+  applyAimZoom();
   applyBadgeVisibility();
   applyRouteResultVisibility();
   applyBallPosVisibility();
@@ -5836,6 +5922,7 @@ function contactRowsHtml(contacts, isCue){
     var followDelta = isCue ? 0 : (srcRoute.angles[i].followDelta || 0);
     var revFactor = isCue ? c.reverseFactor : srcRoute.angles[i].reverseFactor;
     var edgeDeg = isCue ? c.edgeDeg : srcRoute.angles[i].edgeDeg;
+    var omegaAfter = isCue ? c.omegaAfter : srcRoute.angles[i].omegaAfter;
     html += '<div class="contact-row"><div class="contact-num'+(isCue?' cue':'')+'">' + (i+1) + '</div>'
       + '<div><div class="contact-main">' + SIDES[side].label + ' · (' + fmt(c.x,1) + ', ' + fmt(c.y,1) + ')</div>'
       + '<div class="contact-sub">鑽石 ' + fmt(d.units,2) + ' / ' + d.maxU + ' 顆 · 撞邊 ' +
@@ -5844,7 +5931,10 @@ function contactRowsHtml(contacts, isCue){
         (revFactor < 0.999
           ? '（逆塞係數 ' + Math.round(revFactor*100) + '%）' : '') +
         (isCue ? '' : ' · 桿法 ' + fmtSigned(followDelta,1) + '°') +
-        ' · 球速縮減 ' + fmtSigned(speedDelta,1) + '°</div></div>'
+        ' · 球速縮減 ' + fmtSigned(speedDelta,1) + '°' +
+        (omegaAfter != null
+          ? ' · 撞後帶' + omegaEnglishText(omegaAfter) : '') +
+        '</div></div>'
       + '<div class="contact-angle">' + fmt(inc,1) + '° → ' + fmt(ref,1) +
         '°<small>入射 → 反射</small></div></div>';
   });
@@ -6830,6 +6920,81 @@ $("envToggle").addEventListener("click", function(){
   $("envToggle").setAttribute("aria-expanded", open);
   $("envToggle").textContent = open ? "設定 ▾" : "設定 ▸";
 });
+/* 恢復預設：物理參數＋顯示設定一鍵回到校準預設值。
+   先列出與預設不同的項目（目前值 → 預設值）二次確認，避免誤觸 */
+var DISPLAY_DEFAULTS = {
+  showAngles:false, showMirror:true, showRack:false, showTableText:false,
+  showSpinSpeedInfo:false, showKBadge:true, showBallBadge:true,
+  showRouteResult:false, showBallPos:false, showDiamondCheck:false
+};
+function settingDefs(){
+  function pct(v){ return Math.round(v*100) + "%"; }
+  function onOff(v){ return v ? "開" : "關"; }
+  function brand(v){
+    return v === "custom" ? "自訂" :
+      (BALL_BRANDS[v] ? BALL_BRANDS[v].label : v);
+  }
+  return [
+    ["restitution","庫邊恢復係數 e",DEFAULTS.restitution,function(v){return fmt(v,2);}],
+    ["friction","庫邊摩擦 μ",DEFAULTS.friction,function(v){return fmt(v,2);}],
+    ["clothDecel","檯面減速度",DEFAULTS.clothDecel,function(v){return fmt(v,2)+" m/s²";}],
+    ["ballRestitution","球與球恢復係數",DEFAULTS.ballRestitution,function(v){return fmt(v,2);}],
+    ["speedShrink","高速反彈縮減",DEFAULTS.speedShrink,pct],
+    ["englishSpeedRemain","高速塞效應保留",DEFAULTS.englishSpeedRemain,pct],
+    ["reverseEnglishRatio","逆塞效應",DEFAULTS.reverseEnglishRatio,pct],
+    ["cushionSpinCap","庫邊帶塞上限",DEFAULTS.cushionSpinCap,pct],
+    ["spinTransferBase","旋轉傳遞",DEFAULTS.spinTransferBase,pct],
+    ["cutLimitMinDeg","極限最小夾角",DEFAULTS.cutLimitMinDeg,function(v){return "≥ "+v+"°";}],
+    ["followFullDeg","推/拉桿全效角度",DEFAULTS.followFullDeg,function(v){return "θ ≥ "+v+"°";}],
+    ["followZeroDeg","推/拉桿零效角度",DEFAULTS.followZeroDeg,function(v){return "θ ≤ "+v+"°";}],
+    ["lockMirror","鎖定 k＝1（鏡像）",DEFAULTS.lockMirror,onOff],
+    ["ballState","球狀態",DEFAULTS.ballState,function(v){return v==="roll"?"滾動 roll":"滑動 stun";}],
+    ["ballBrand","球品牌",DEFAULTS.ballBrand,brand],
+    ["customBallDiameterMm","自訂球徑",DEFAULTS.customBallDiameterMm,function(v){return fmt(v,1)+" mm";}],
+    ["customBallWeightG","自訂球重",DEFAULTS.customBallWeightG,function(v){return Math.round(v)+" g";}],
+    ["showTableText","檯面文字",DISPLAY_DEFAULTS.showTableText,onOff],
+    ["showSpinSpeedInfo","轉速/球速資訊",DISPLAY_DEFAULTS.showSpinSpeedInfo,onOff],
+    ["showAngles","角度標籤",DISPLAY_DEFAULTS.showAngles,onOff],
+    ["showMirror","鏡像虛線",DISPLAY_DEFAULTS.showMirror,onOff],
+    ["showRack","14-1 三角框",DISPLAY_DEFAULTS.showRack,onOff],
+    ["showKBadge","顯示 k 值資訊",DISPLAY_DEFAULTS.showKBadge,onOff],
+    ["showBallBadge","顯示球品牌資訊",DISPLAY_DEFAULTS.showBallBadge,onOff],
+    ["showRouteResult","顯示路線結果",DISPLAY_DEFAULTS.showRouteResult,onOff],
+    ["showBallPos","顯示球位置設定",DISPLAY_DEFAULTS.showBallPos,onOff],
+    ["showDiamondCheck","鑽石公式驗證",DISPLAY_DEFAULTS.showDiamondCheck,onOff]
+  ];
+}
+function changedSettings(){
+  return settingDefs().filter(function(d){
+    var cur = state[d[0]], def = d[2];
+    return typeof def === "number" ? Math.abs(cur - def) > 1e-9 : cur !== def;
+  });
+}
+function applyDefaultSettings(){
+  settingDefs().forEach(function(d){ state[d[0]] = d[2]; });
+  applyBallSpec(state.ballBrand, state.customBallDiameterMm,
+    state.customBallWeightG);
+  saveEnvSettings();
+  update(true);
+}
+$("restoreDefaultsBtn").addEventListener("click", function(){
+  var changed = changedSettings();
+  $("restoreConfirmText").textContent = changed.length ?
+    "將還原以下 " + changed.length + " 項為預設值：\n" +
+    changed.map(function(d){
+      return "・" + d[1] + "：" + d[3](state[d[0]]) + " → " + d[3](d[2]);
+    }).join("\n") :
+    "目前全部都是預設值，沒有需要還原的項目。";
+  $("restoreConfirmBtn").disabled = !changed.length;
+  $("restoreConfirm").hidden = false;
+});
+$("restoreCancelBtn").addEventListener("click", function(){
+  $("restoreConfirm").hidden = true;
+});
+$("restoreConfirmBtn").addEventListener("click", function(){
+  applyDefaultSettings();
+  $("restoreConfirm").hidden = true;
+});
 $("kBadgeClose").addEventListener("click", function(){
   state.showKBadge = false;
   saveEnvSettings();
@@ -6875,15 +7040,6 @@ $("showSpinSpeedToggle").addEventListener("change", function(e){
   saveEnvSettings();
   applySpinSpeedVisibility();
 });
-function onAimAngleInput(e){
-  state.aimAngleDeg = clamp(parseFloat(e.target.value) || 0, 0, 30);
-  saveEnvSettings();
-  syncAimAngleUI();
-  applyAimZoom();
-  renderAimView();
-}
-$("aimAngleRange").addEventListener("input", onAimAngleInput);
-$("aimAngleRange").addEventListener("change", onAimAngleInput);
 $("aimView").addEventListener("click", function(){
   state.aimZoomed = !state.aimZoomed;
   applyAimZoom();
@@ -6943,6 +7099,14 @@ $("englishRemainRange").addEventListener("input", function(e){
   saveEnvSettings();
   update(true);
 });
+$("cushionSpinCapRange").addEventListener("input", function(e){
+  var v = parseFloat(e.target.value);
+  state.cushionSpinCap = clamp(
+    (isFinite(v) ? v : DEFAULT_CUSHION_SPIN_CAP * 100) / 100,
+    CUSHION_SPIN_CAP_MIN, CUSHION_SPIN_CAP_MAX);
+  saveEnvSettings();
+  update(true);
+});
 $("spinTransferRange").addEventListener("input", function(e){
   var v = parseFloat(e.target.value);
   state.spinTransferBase = clamp(
@@ -6996,10 +7160,10 @@ $("mirrorLockToggle").addEventListener("change", function(e){
   update(true);
 });
 $("mirrorToggle").addEventListener("change", function(e){
-  state.showMirror = e.target.checked; update(true);
+  state.showMirror = e.target.checked; saveEnvSettings(); update(true);
 });
 $("rackToggle").addEventListener("change", function(e){
-  state.showRack = e.target.checked; update(true);
+  state.showRack = e.target.checked; saveEnvSettings(); update(true);
 });
 $("rackSolverToggle").addEventListener("change", function(e){
   state.rackSolverOn = e.target.checked;
@@ -7052,7 +7216,7 @@ $("orientBtn").addEventListener("click", function(){
   state.orient = state.orient === "vertical" ? "landscape" : "vertical";
   update(true);
 });
-$("angleToggle").addEventListener("change", function(e){ state.showAngles = e.target.checked; update(true); });
+$("angleToggle").addEventListener("change", function(e){ state.showAngles = e.target.checked; saveEnvSettings(); update(true); });
 function activePosRef(){
   if (isCarom())
     return state.activeBall === "cue" ? state.cue
@@ -7072,12 +7236,42 @@ function cancelAnim(){
   var btn = $("playBtn");
   if (btn){
     if (isCarom()){
-      btn.disabled = !(caromSolutions.length && caromAppliedId);
+      btn.disabled = !(caromSolutions.length && caromAppliedId) ||
+        !!caromSolveTimer;
     } else {
       var timing = selectedRoute ? animationTiming() : null;
-      btn.disabled = !selectedRoute || !timing || timing.totalReal <= 0;
+      btn.disabled = !selectedRoute || !timing || timing.totalReal <= 0 ||
+        !!rackSolveTimer;
     }
   }
+}
+/* 動畫專用 travel：母球顆星第一段完整段的時長換成滑動→滾動
+   模型實際時間（objectTravel 用平均減速估時，剖面形狀與
+   表觀速度會失真），後續段起始時間等量平移；顯示用
+   travel（時間/停點/進袋判定）不變。 */
+function animationTravel(route, travel){
+  if (!route || !travel || state.mode !== "bank" ||
+      !route.segDecels || !travel.segments.length)
+    return travel;
+  var sg0 = travel.segments[0];
+  if (!sg0.full || sg0.seg !== 0) return travel;
+  var slideDur = slideRollTime(sg0.vStart, followSignedFromState(),
+    sg0.travelInch, state.clothDecel);
+  if (!(slideDur > 0) || Math.abs(slideDur - sg0.duration) < 1e-6)
+    return travel;
+  var delta = slideDur - sg0.duration;
+  var segments = travel.segments.map(function(sg, i){
+    var copy = {};
+    for (var k in sg) copy[k] = sg[k];
+    if (i === 0) copy.duration = slideDur;
+    else copy.timeStart = sg.timeStart + delta;
+    return copy;
+  });
+  var out = {};
+  for (var k2 in travel) out[k2] = travel[k2];
+  out.segments = segments;
+  out.time = travel.time + delta;
+  return out;
 }
 function animationTiming(){
   if (isCarom()){
@@ -7085,18 +7279,23 @@ function animationTiming(){
     caromSolutions.forEach(function(x){
       if (x.id === caromAppliedId) solT = x; });
     if (!solT) return null;
-    var totalC = Math.max(solT.duration, 0.1);
+    /* animDuration＝最後一顆球還在動的時間，修剪全員近乎靜止的
+       爬行尾段；顯示用全程 duration 不變 */
+    var totalC = Math.max(solT.animDuration || solT.duration, 0.1);
     var targetC = clamp(totalC, 1.2, 6);
     return {aimReal:0, travelReal:totalC, totalReal:totalC,
             target:targetC, multiplier:totalC/targetC};
   }
   if (!selectedRoute || !selectedRoute.travel) return null;
-  var a = state.clothDecel, aimReal = 0, travelReal = selectedRoute.travel.time;
+  var a = state.clothDecel, aimReal = 0;
+  var travelReal = animationTravel(selectedRoute,
+    selectedRoute.travel).time;
   if (isCueMode() && cueSim){
-    aimReal = a > 0
-      ? (cueSim.cueReach ? (cueSim.cueInitialSpeed - cueSim.cueImpactSpeed)/a
-                         : cueSim.cueInitialSpeed/a)
-      : 0;
+    /* 瞄準段（母球→假想球）時間以滑動→滾動模型計：撞擊速度
+       已含滑動摩擦的大減速，不可用布面摩擦去除速度差 */
+    aimReal = slideRollTime(cueSim.cueInitialSpeed,
+      followSignedFromState(),
+      cueSim.cueReach ? cueSim.aimDist : dist(state.cue, cueSim.stop), a);
     travelReal = cueSim.cueReach
       ? Math.max(cueSim.duration, cueSim.objectTravel.time) : 0;
   }
@@ -7111,11 +7310,23 @@ function objectPosAtTime(route, travel, t){
     var sg = travel.segments[i];
     if (t <= sg.timeStart + sg.duration || i === travel.segments.length-1){
       var lt = clamp(t - sg.timeStart, 0, sg.duration);
-      var segA = sg.decel != null ? sg.decel : state.clothDecel;
-      /* 推桿段尾速可高於初速（上旋加速），位移以平均速度近似 */
-      var sInch = clamp((sg.vStart*lt +
-        0.5*(sg.vEnd-sg.vStart)/Math.max(sg.duration,1e-9)*lt*lt) / INCH_M,
-        0, sg.travelInch);
+      var sInch;
+      if (sg.seg === 0 && sg.full && state.mode === "bank" &&
+          route.segDecels && sg.duration > 0){
+        /* 母球顆星第一段（完整段）：速度剖面是滑動→滾動
+           （定桿先被滑動摩擦快速減速、推桿上旋加速到尾速），
+           不是整段均勻減速。段時長已由 animationTravel 換成
+           滑動模型實際時間，位移直接以滑動模型積分。 */
+        sInch = clamp(slideRollDistanceM(sg.vStart,
+          followSignedFromState(), lt, state.clothDecel) / INCH_M,
+          0, sg.travelInch);
+      } else {
+        /* 其餘段（撞邊後/子球）：段內均勻減速，位移以
+           初末速線性變化積分 */
+        sInch = clamp((sg.vStart*lt +
+          0.5*(sg.vEnd-sg.vStart)/Math.max(sg.duration,1e-9)*lt*lt) / INCH_M,
+          0, sg.travelInch);
+      }
       var L = route.segLens[sg.seg] || 1;
       var frac = clamp(sInch / L, 0, 1);
       if (sg.seg === 0 && route.curve &&
@@ -7131,6 +7342,9 @@ function objectPosAtTime(route, travel, t){
 }
 $("playBtn").addEventListener("click", function(){
   if (animId) return;
+  /* 帶開球/235 反求進行中不播放：解完成會套用新桿法並重繪，
+     播放到一半被取消、球瞬移回起點 */
+  if (rackSolveTimer || caromSolveTimer) return;
   if (isCarom()){
     var solA = null;
     caromSolutions.forEach(function(x){
@@ -7139,7 +7353,9 @@ $("playBtn").addEventListener("click", function(){
     var timingC = animationTiming();
     if (!timingC) return;
     var mapC = mapper(state.orient);
-    var startTC = performance.now();
+    /* 幀間隔累積播放時間（單幀上限 0.1 秒）：切到背景或
+       rAF 暫停回來時不瞬移跳到終點 */
+    var lastNowC = performance.now(), elapsedC = 0;
     $("playBtn").disabled = true;
     function posAt(samples, t){
       if (!samples.length) return null;
@@ -7158,7 +7374,9 @@ $("playBtn").addEventListener("click", function(){
         "translate("+fmt(m[0],2)+" "+fmt(m[1],2)+")");
     }
     function frameC(now){
-      var tReal = (now - startTC) / 1000 * timingC.multiplier;
+      elapsedC += Math.min(Math.max(now - lastNowC, 0), 100) / 1000;
+      lastNowC = now;
+      var tReal = elapsedC * timingC.multiplier;
       var cuePos = posAt(solA.cueSamples, tReal);
       setEl("app-cue", cuePos);
       CAROM_BALLS.forEach(function(m){
@@ -7190,12 +7408,15 @@ $("playBtn").addEventListener("click", function(){
   var sim = cueSim;
   var route = isCueMode() && sim && sim.actualRoute
     ? sim.actualRoute : selectedRoute;
-  var travel = route.travel || selectedRoute.travel;
+  var travel = animationTravel(route,
+    route.travel || selectedRoute.travel);
   var timing = animationTiming();
   if (!timing || timing.totalReal <= 0) return;
   var map = mapper(state.orient);
   var a = state.clothDecel;
-  var startT = performance.now();
+  /* 幀間隔累積播放時間（單幀上限 0.1 秒）：切到背景或
+     rAF 暫停回來時不瞬移跳到終點 */
+  var lastNow = performance.now(), elapsed = 0;
   $("playBtn").disabled = true;
   function setBallEl(id, pos, shrink){
     var el = document.getElementById(id);
@@ -7206,11 +7427,23 @@ $("playBtn").addEventListener("click", function(){
   function frame(now){
     var ballEl = document.getElementById("app-ball");
     if (!ballEl){ animId = null; return; }
-    var tReal = (now - startT) / 1000 * timing.multiplier;
+    elapsed += Math.min(Math.max(now - lastNow, 0), 100) / 1000;
+    lastNow = now;
+    var tReal = elapsed * timing.multiplier;
     if (sim && tReal < timing.aimReal){
-      var sM = sim.cueInitialSpeed*tReal - 0.5*a*tReal*tReal;
-      var cuePos = {x: state.cue.x + sim.aimDir.x*sM/INCH_M,
-                    y: state.cue.y + sim.aimDir.y*sM/INCH_M};
+      /* 瞄準段位移與時間同用滑動→滾動模型，母球恰在
+         aimReal 時到達假想球（未碰到子球時到達停點） */
+      var aimCapInch = sim.cueReach ? sim.aimDist
+        : dist(state.cue, sim.stop);
+      var aimDirA = sim.aimDir;
+      if (!sim.cueReach && aimCapInch > 1e-9)
+        aimDirA = {x:(sim.stop.x - state.cue.x) / aimCapInch,
+                   y:(sim.stop.y - state.cue.y) / aimCapInch};
+      var sInchA = Math.min(
+        slideRollDistanceM(sim.cueInitialSpeed,
+          followSignedFromState(), tReal, a) / INCH_M, aimCapInch);
+      var cuePos = {x: state.cue.x + aimDirA.x*sInchA,
+                    y: state.cue.y + aimDirA.y*sInchA};
       setBallEl("app-cue", cuePos, 1);
       animId = requestAnimationFrame(frame);
       return;
@@ -7220,10 +7453,12 @@ $("playBtn").addEventListener("click", function(){
       setBallEl("app-cue", sim.stop, 1);
     } else {
       var pos = objectPosAtTime(route, travel, tAfter);
-      /* 自由目標點到達不縮小（不落袋）；袋口目標才縮小入袋 */
-      var shrink = travel.reaches && tAfter > travel.time - 0.12 &&
-          !(state.mode === "bank" && state.bankTargetFree)
-        ? clamp(1 - (tAfter - (travel.time - 0.12)) / 0.12 * 0.55, 0.45, 1) : 1;
+      /* 自由目標點到達不縮小（不落袋）；進袋（目標袋或實際
+         落入其他袋）才縮小入袋，到袋心時消失，不留在袋口 */
+      var dropsIn = (travel.reaches || route.endPocket) &&
+        !(state.mode === "bank" && state.bankTargetFree);
+      var shrink = dropsIn && tAfter > travel.time - 0.12
+        ? clamp(1 - (tAfter - (travel.time - 0.12)) / 0.12, 0.02, 1) : 1;
       setBallEl("app-ball", pos, shrink);
       var trail = document.getElementById("trailLine");
       if (trail){
@@ -7240,7 +7475,7 @@ $("playBtn").addEventListener("click", function(){
         var ft = s1.t > s0.t ? clamp((tAfter - s0.t)/(s1.t - s0.t), 0, 1) : 0;
         var cPos = {x: s0.x + (s1.x-s0.x)*ft, y: s0.y + (s1.y-s0.y)*ft};
         var cShrink = sim.scratch && tAfter > sim.duration - 0.12
-          ? clamp(1 - (tAfter - (sim.duration - 0.12)) / 0.12 * 0.55, 0.45, 1) : 1;
+          ? clamp(1 - (tAfter - (sim.duration - 0.12)) / 0.12, 0.02, 1) : 1;
         setBallEl("app-cue", cPos, cShrink);
         var cTrail = document.getElementById("cueTrailLine");
         if (cTrail){
@@ -8182,6 +8417,72 @@ function runSelfTests(){
   } else { ok = false; msgs.push("球速上限/延伸衰減異常 sh=" +
     fmt(sh3,3) + "/" + fmt(sh4,3) + " eng=" + fmt(eng3,3) + "/" +
     fmt(eng4,3) + " tr=" + fmt(tr3,3) + "/" + fmt(tr4,3)); }
+  /* 模擬滾動瞄準段運動學：滑動→滾動時間與距離互為反函數，
+     定桿/推桿/拉桿皆正時間且恰在 aimReal 到達假想球；
+     力量不足未碰到子球時停在停止距離，不越過子球 */
+  var animOk = true, animDetail = [];
+  [[2.2,0],[2.2,1],[3,-1],[0.5,0],[4,0.65]].forEach(function(c){
+    var tAim = slideRollTime(c[0], c[1], 20.6, DEFAULTS.clothDecel);
+    var sAim = slideRollDistanceM(c[0], c[1], tAim,
+      DEFAULTS.clothDecel) / INCH_M;
+    animDetail.push(fmt(tAim,2) + "s/" + fmt(sAim,1) + "吋");
+    var sExpect = Math.min(20.6, stoppingDistanceM(c[0], c[1],
+      DEFAULTS.clothDecel) / INCH_M);
+    if (!(tAim > 0) || Math.abs(sAim - sExpect) > 0.05) animOk = false;
+  });
+  var tStopAnim = slideRollTime(0.5, 0, 20.6, DEFAULTS.clothDecel);
+  var sStopAnim = slideRollDistanceM(0.5, 0, tStopAnim,
+    DEFAULTS.clothDecel) / INCH_M;
+  var stopInchAnim = stoppingDistanceM(0.5, 0,
+    DEFAULTS.clothDecel) / INCH_M;
+  if (Math.abs(sStopAnim - stopInchAnim) > 0.05 ||
+      sStopAnim >= 20.6) animOk = false;
+  if (animOk){
+    msgs.push("模擬滾動瞄準段滑動→滾動運動學（定/推/拉桿走 20.6 吋 " +
+      animDetail.join("、") + "；0.5 m/s 未碰到子球停在 " +
+      fmt(sStopAnim,1) + " 吋）");
+  } else { ok = false; msgs.push("模擬滾動瞄準段異常 " +
+    animDetail.join("、") + " stop=" + fmt(sStopAnim,1)); }
+  /* 庫邊誘發側旋：無塞沿上邊往左撞（入射 28°）帶左塞，
+     下一顆星下邊同一 omega 呈逆塞（spinEffect<0、delta<0）；
+     相鄰邊同向放大飽和不超過上限；高速誘發減弱且全塞與
+     無塞反彈角差明顯小於慢速（法線分量主導） */
+  var spinParams = physicsParams();
+  var induced1 = cushionSpinAfter(0, "top", {x:-1, y:0}, 1.8, 28,
+    spinParams);
+  var effSecond = spinEffectAt(induced1, "bottom", {x:-1, y:0});
+  var deltaSecond = cushionK(1.2, effSecond, 0, spinParams, 22).delta;
+  var omSat = 0, satSeq = [];
+  for (var si2=0; si2<8; si2++){
+    omSat = cushionSpinAfter(omSat, "top", {x:-1, y:0}, 1.8, 40,
+      spinParams);
+    satSeq.push(omSat);
+    omSat *= Math.exp(-0.8/8);
+  }
+  var inducedSlow = Math.abs(cushionSpinAfter(0, "top",
+    {x:-1, y:0}, 0.6, 28, spinParams));
+  var inducedFast = Math.abs(cushionSpinAfter(0, "top",
+    {x:-1, y:0}, 4.0, 28, spinParams));
+  var diffSlow = cushionK(0.6, 1, 0, spinParams, 25).reflDeg -
+    cushionK(0.6, 0, 0, spinParams, 25).reflDeg;
+  var diffFast = cushionK(4.0, 1, 0, spinParams, 25).reflDeg -
+    cushionK(4.0, 0, 0, spinParams, 25).reflDeg;
+  if (induced1 < -0.08 && effSecond < -0.08 && deltaSecond < -0.5 &&
+      Math.abs(satSeq[satSeq.length-1]) <= cushionSpinCapValue() &&
+      inducedFast < inducedSlow * 0.75 && diffFast < diffSlow * 0.55){
+    msgs.push("庫邊誘發側旋：上邊無塞帶" + omegaEnglishText(induced1) +
+      "，下邊呈逆塞 Δ" + fmt(deltaSecond,1) + "°；相鄰邊放大飽和 " +
+      Math.round(Math.abs(satSeq[satSeq.length-1])*100) + "%（上限 " +
+      Math.round(cushionSpinCapValue()*100) + "%）；高速誘發 " +
+      fmt(inducedFast,2) + "＜慢速 " + fmt(inducedSlow,2) +
+      "，全塞反彈角差高速 " + fmt(diffFast,1) + "°＜慢速 " +
+      fmt(diffSlow,1) + "°");
+  } else { ok = false; msgs.push("庫邊誘發側旋異常 induced=" +
+    fmt(induced1,2) + " eff2=" + fmt(effSecond,2) + " d2=" +
+    fmt(deltaSecond,1) + " sat=" +
+    fmt(satSeq[satSeq.length-1],2) + " indSlow/Fast=" +
+    fmt(inducedSlow,2) + "/" + fmt(inducedFast,2) +
+    " diffSlow/Fast=" + fmt(diffSlow,1) + "/" + fmt(diffFast,1)); }
   if (window.console) console.log("[bank-shot self-test]", ok ? "PASS" : "FAIL", msgs.join("；"));
 }
 
