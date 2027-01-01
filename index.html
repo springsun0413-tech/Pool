@@ -774,7 +774,9 @@
    （行進方向與顆星邊夾角）衰減：≤20° 無效、30° 五折、40° 以上全效，
    中間線性推算。塞效應另隨球速衰減：慢速（≤0.5 m/s）
    全效、3 m/s 只剩約 30%（環境設定可調），中間平滑推算，順/逆塞皆然；
-   最高速 4 m/s 延伸衰減至約 24%（3 m/s 校準點不變）。
+   最高速 4 m/s 延伸衰減至約 24%（3 m/s 校準點不變）。近全塞＋低速＋
+   非近正撞另有咬庫：法線反彈一部分轉成切線踢出（實務校準，
+   見 cushionK），半塞中速鑽石基準與近正撞校準點不受影響。
    母球顆星打點完整開放：垂直推桿（上旋）撞邊反彈拉長、速度保留較多，
    拉桿（下旋）反彈縮短、速度衰減較多，定桿滑動反彈較短；效應隨
    撞邊前距離衰減（下旋/滑動逐漸轉滾動）、隨球速與入射角縮放，
@@ -1589,10 +1591,37 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
   var incRad = inc * Math.PI/180;
   var vn = v * Math.cos(incRad), vt = v * Math.sin(incRad);
   var vnOut = params.e * vn;
+  var vnOutBase = vnOut;
+  /* 咬庫（cushion grip，2027-01-01 實務校準）：近全塞＋低速＋
+     非近正撞時，球面切線表面速度超過切線速度、滑差反向，
+     母球咬住庫邊，法線反彈的一部分被轉成切線踢出——舊模型
+     vnOut 固定 e·vn、vtOut 又受 0.96v 動能上限封頂，入射
+     30° 反射角被封在約 44°，踢角係數再大也推不動，實務上
+     同瞄準點第二顆星接觸點比模型右移約 1 個鑽石點即此低估。
+     咬庫量 gripRate 最大 40% 法線反彈轉切線（×1.15 轉移），
+     三門檻皆平滑：塞量 |spinEffect| 0.55→1（半塞鑽石公式
+     基準例不動）、撞邊速度 1.7→0.8 m/s（中速基準例不動）、
+     入射角 12→30°（近正撞 1.6 m/s 全塞校準點不動，仍由
+     近正撞加強項負責）。baseRefl／縮減以未咬庫 vnOutBase
+     計，咬庫效應完整計入塞 Δθ；逆塞同樣咬庫，法線衰減＋
+     切線反向轉移使反彈更短、更耗能。 */
+  var gripTransfer = 0, gripRate = 0;
+  if (!params.lockMirror && spinEffect !== 0){
+    var gripStrength = clamp((Math.abs(spinEffect) - 0.55) / 0.45, 0, 1);
+    var gripSpeed = clamp((1.7 - v) / 0.9, 0, 1);
+    var gripInc = clamp((inc - 12) / 18, 0, 1);
+    gripRate = 0.40 * gripStrength * gripSpeed * gripInc;
+    if (gripRate > 0){
+      var gripDvn = vnOut * gripRate;
+      vnOut -= gripDvn;
+      gripTransfer = (spinEffect > 0 ? 1 : -1) * gripDvn * 1.15;
+    }
+  }
   if (params.lockMirror){
     var vtMirror = params.e * vt;
     return {k:1, T:params.e, delta:0, followDelta:0, vertEff:0, slideEff:0,
             retentionFactor:1, baseK:1, reflDeg:inc, speedDelta:0,
+            gripRate:0,
             reverseFactor:reverseFactor, reverseRatio:reverseRatio,
             reverseEdgeFactor:reverseEdgeFactor,
             edgeDeg:edgeDeg, baseReflDeg:inc,
@@ -1601,14 +1630,14 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
             vnOut:vnOut, vtOut:vtMirror};
   }
   var T0 = clamp(1 - 1.16 * params.mu - 0.12 * stun, 0.40, 0.92);
-  var baseRefl = Math.atan2(T0 * vt, Math.max(vnOut, 1e-9)) * 180/Math.PI;
+  var baseRefl = Math.atan2(T0 * vt, Math.max(vnOutBase, 1e-9)) * 180/Math.PI;
   var shrinkParam = params.speedShrink == null ? DEFAULT_SPEED_SHRINK : params.speedShrink;
   /* 球速縮減非線性：3 m/s 基準縮減 1/3（使用者規則），中速縮減小得多
      （鑽石公式基準例校準：線性縮減使中速反彈過短）；4 m/s 延伸約 58% */
   var shrinkRate = speedShrinkRate(v, shrinkParam);
   var speedDelta = -baseRefl * shrinkRate;
   var shrunkRefl = baseRefl + speedDelta;
-  var vtOut = Math.tan(shrunkRefl * Math.PI/180) * vnOut;
+  var vtOut = Math.tan(shrunkRefl * Math.PI/180) * vnOutBase;
   var engSpeedFactor = englishSpeedFactor(v, params.englishSpeedRemain);
   var curveF = params.curveFactor == null ? 1
     : clamp(params.curveFactor, 0, 1);
@@ -1627,15 +1656,19 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
     (0.5 + 0.5 * curveF);
   /* Δθ 上限：第一顆星滿塞慢速 30°，之後 spinEffect 已含衰減；
      快球再乘塞效應速度係數。曲線延遲已在 kick 量折減，上限不
-     重複折減（否則近正撞長反彈段的實測 +26° 會被上限壓掉）。 */
-  var deltaCap = MAX_ENGLISH_DEG * Math.abs(spinEffect) * engSpeedFactor;
+     重複折減（否則近正撞長反彈段的實測 +26° 會被上限壓掉）。
+     咬庫啟動時上限計入 gripRate（咬庫本身就是塞效應的一部分，
+     不得被 |spinEffect| 折減重複壓掉），總量仍封頂 30°。 */
+  var deltaCap = MAX_ENGLISH_DEG * engSpeedFactor *
+    clamp(Math.abs(spinEffect) + gripRate, 0, 1);
   var refl, englishDelta;
   if (spinEffect < 0){
     /* 逆塞：先算同強度順塞的角度改變（踢出量＋Δθ 上限＋球速衰減
        皆同順塞），再乘逆塞效應比例（預設 65%）與邊夾角係數。
        直接縮踢出量會因 atan 非線性使角度比變成約 78% 而非 65%，
        故在角度域縮放，保證邊夾角 ≥40° 時逆/順角度比＝設定比例。 */
-    var vtRun = vtOut + Math.abs(spinEffect) * kickUnit;
+    var vtRun = vtOut + Math.abs(spinEffect) * kickUnit +
+      Math.abs(gripTransfer);
     var reflRun = Math.atan2(vtRun, Math.max(vnOut, 1e-9)) * 180/Math.PI;
     reflRun = clamp(reflRun, shrunkRefl, shrunkRefl + deltaCap);
     reflRun = clamp(reflRun, -80, 82);
@@ -1644,7 +1677,7 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
     englishDelta = refl - shrunkRefl;
     vtOut = Math.tan(refl * Math.PI/180) * vnOut;
   } else {
-    vtOut += spinEffect * kickUnit;
+    vtOut += spinEffect * kickUnit + gripTransfer;
     refl = Math.atan2(vtOut, Math.max(vnOut, 1e-9)) * 180/Math.PI;
     refl = clamp(refl, shrunkRefl - deltaCap, shrunkRefl + deltaCap);
     refl = clamp(refl, -80, 82);
@@ -1704,6 +1737,7 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
           reverseEdgeFactor:reverseEdgeFactor, edgeDeg:edgeDeg,
           englishSpeedFactor:engSpeedFactor,
           baseReflDeg:baseRefl, shrinkRate:shrinkRate,
+          gripRate:gripRate,
           vOut:vOut,
           vnOut:vnOut, vtOut:vtOut};
 }
@@ -2154,6 +2188,7 @@ function propagateReal(start, pocket, seq, params, firstContact){
                  retentionFactor: kk.retentionFactor || 1,
                  speedDelta: kk.speedDelta,
                  spinEffect: spinEffect, omegaAfter: omegaAfterC,
+                 gripRate: kk.gripRate || 0,
                  reverseFactor: kk.reverseFactor, edgeDeg: kk.edgeDeg,
                  englishSpeedFactor: kk.englishSpeedFactor,
                  baseReflection: kk.baseReflDeg});
@@ -2424,6 +2459,7 @@ function simulateBankForward(start, aimPoint, params, maxCushions){
     angles.push({incidence:incDeg, reflection:Math.abs(kk.reflDeg),
                  k:kk.k, spinDelta:kk.delta, followDelta:kk.followDelta || 0,
                  spinEffect:spinEffect, omegaAfter:omegaAfterF,
+                 gripRate:kk.gripRate || 0,
                  speedIn:vIn, speedOut:kk.vOut});
     var reflRad = kk.reflDeg * Math.PI/180;
     dir = {x:-Math.cos(reflRad)*n.nx + Math.sin(reflRad)*utDir.x,
@@ -2993,6 +3029,7 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
                  vertEff: kk.vertEff || 0, slideEff: kk.slideEff || 0,
                  speedDelta: kk.speedDelta,
                  spinEffect: spinEffect, omegaAfter: omegaAfterO,
+                 gripRate: kk.gripRate || 0,
                  reverseFactor: kk.reverseFactor, edgeDeg: kk.edgeDeg,
                  englishSpeedFactor: kk.englishSpeedFactor,
                  baseReflection: kk.baseReflDeg});
@@ -8491,6 +8528,41 @@ function runSelfTests(){
   } else { ok = false; msgs.push("實桌校準案例異常 delta=" +
     fmt(calibDelta,1) + " shift=" + fmt(calibShiftDiamonds,2) + " 鑽石 route=" +
     (calibRoute ? fmt(calibRoute.contacts[0].x,1) : "無")); }
+  /* 咬庫校準回歸（2027-01-01 截圖情境）：母球顆星 2 顆星右→上，
+     母球 (88,6) 右下角附近、左塞 85%、推桿 5%、初速 1.33 m/s，
+     目標左下袋。同瞄準點 (98.9,12.4) 前向模擬第二顆星接觸點
+     須在 x≈72（舊模型 60.3，右移約 1 個鑽石點 12.5 吋），
+     第一顆星咬庫啟動、塞效應約 +26°；反求路線瞄準點下移至
+     y≈10.5 仍進袋。鑽石公式（半塞中速）與 1.6 m/s 近正撞
+     校準點由咬庫三門檻排除，下方兩案例須維持原值。 */
+  var gripParams = {speed:1.33, ballState:"roll", englishSign:-1,
+    englishStrength:0.85, englishAbsolute:true, followSigned:0.05,
+    verticalSpin:true, e:DEFAULTS.restitution, mu:DEFAULTS.friction,
+    lockMirror:false, speedShrink:DEFAULT_SPEED_SHRINK,
+    englishSpeedRemain:DEFAULT_ENGLISH_SPEED_REMAIN,
+    reverseEnglishRatio:DEFAULT_REVERSE_ENGLISH_RATIO,
+    cushionSpinCap:DEFAULT_CUSHION_SPIN_CAP,
+    clothDecel:CLOTH_DECEL, ballRestitution:BALL_E};
+  var gripFwd = simulateBankForward({x:88,y:6}, {x:98.874,y:12.4},
+    gripParams, 2);
+  var gripRoute = solveRealSequence({x:88,y:6}, pocketById("bl"),
+    ["right","top"], gripParams)[0];
+  if (gripFwd && gripFwd.contacts[1] &&
+      gripFwd.contacts[1].x > 70 && gripFwd.contacts[1].x < 74.5 &&
+      gripFwd.angles[0].gripRate > 0.1 &&
+      gripFwd.angles[0].spinDelta > 22 &&
+      gripFwd.angles[0].spinDelta <= 30 &&
+      gripRoute && gripRoute.contacts[0].y < 11.5){
+    msgs.push("咬庫校準同瞄準點第二顆星 x=" +
+      fmt(gripFwd.contacts[1].x,1) + "（舊模型 60.3，右移約 " +
+      fmt((gripFwd.contacts[1].x - 60.3) / 12.5,2) + " 鑽石），" +
+      "第一顆星咬庫 " + Math.round(gripFwd.angles[0].gripRate*100) +
+      "%、塞效應 +" + fmt(gripFwd.angles[0].spinDelta,1) +
+      "°；反求瞄準點下移 y=" + fmt(gripRoute.contacts[0].y,1));
+  } else { ok = false; msgs.push("咬庫校準案例異常 c2x=" +
+    (gripFwd && gripFwd.contacts[1] ? fmt(gripFwd.contacts[1].x,1) : "無") +
+    " grip=" + (gripFwd ? fmt(gripFwd.angles[0].gripRate,2) : "無") +
+    " route=" + (gripRoute ? fmt(gripRoute.contacts[0].y,1) : "無")); }
   /* 鑽石公式基準例：Corner-5 四例 + Plus 兩例偏差皆 ≤0.25 鑽石 */
   var bench = diamondBenchmarks();
   var benchOk = bench.cases.every(function(c){
