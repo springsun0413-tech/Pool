@@ -108,7 +108,7 @@
      狀態列底下被毛玻璃模糊）：加上 safe-area-inset-top */
   #app{max-width:1280px;margin:0 auto;
     padding:calc(12px + env(safe-area-inset-top,0px)) 12px 30px}
-  /* 頁面最下方小小日期版本（值由 JS 常數 APP_VERSION 填入） */
+  /* 頁面最下方小小版本（值由 JS 常數 APP_VERSION 填入，格式 VYYWW.N） */
   .version-stamp{margin:18px 0 2px;text-align:center;font-size:11.5px;
     letter-spacing:.04em;color:var(--muted);opacity:.75;
     font-variant-numeric:tabular-nums}
@@ -855,16 +855,18 @@
 
     </aside>
   </div>
-  <!-- 日期版本：每次改版更新下方 script 的 APP_VERSION 常數 -->
+  <!-- 版本：每次改版更新下方 script 的 APP_VERSION 常數 -->
   <footer class="version-stamp" id="versionStamp" aria-label="版本"></footer>
 </main>
 
 <script>
 "use strict";
-/* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
-   格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
-   同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 13:03";
+/* ★ 版本（頁面最下方小字）：每次改版都必須更新這裡。
+   格式 VYYWW.N：YY＝年份後兩碼（27＝2027）、WW＝該年第幾週
+   （01＝第 1 週）、N＝本週第幾次改版（本次使用者指定 .3）。
+   之後每次改版 N 遞增（.4、.5…）；跨週時 WW＋1、N 歸 1
+   （例如 V2702.1）；跨年時 YY＋1、WW 歸 01、N 歸 1。 */
+var APP_VERSION = "V2701.3";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
