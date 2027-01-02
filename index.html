@@ -60,6 +60,26 @@
     }
   })();
 </script>
+
+<script id="hatch-space-target">
+  (() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const root = document.documentElement;
+    const target = params.get("hatch_target");
+    if (target === "tv" || target === "charm" || target === "display_glasses") root.dataset.hatchTarget = target;
+    const widget = params.get("hatch_view") === "widget";
+    root.dataset.hatchView = widget ? "widget" : "app";
+    if (widget) {
+      root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+      root.dataset.hatchInstance = params.get("hatch_instance") || "";
+      const sizes = ["small", "medium", "large", "watch", "watch_round"];
+      root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+      const style = document.createElement("style");
+      style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+      document.head.prepend(style);
+    }
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script>
@@ -729,7 +749,7 @@
               </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="pocketSizeRange">袋口大小（球徑倍率）</label><output id="pocketSizeVal"></output></div>
-                <input type="range" id="pocketSizeRange" min="1.6" max="2" step="0.01" aria-label="袋口大小，角袋開口為球直徑的倍率，預設一點八倍，可調一點六到二點零倍，世界撞球總會角袋約二點零倍，中袋比角袋寬十二點七毫米，進袋以開口與進袋角度切角球徑算有效寬度，不夠拒絕路線，繪製與進袋判定同步">
+                <input type="range" id="pocketSizeRange" min="1.6" max="2" step="0.01" aria-label="袋口大小，角袋開口為球直徑的倍率，預設一點八倍，可調一點六到二點零倍，世界撞球總會角袋約二點零倍，中袋比角袋寬十二點七毫米，進袋瞄準抓兩顎尖連線平面中心，以開口與進袋角度切角球徑算有效寬度，不夠拒絕路線，繪製與進袋判定同步">
               </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="followFullRange">推/拉桿全效角度</label><output id="followFullVal"></output></div>
@@ -948,10 +968,10 @@
 "use strict";
 /* ★ 版本（頁面最下方小字）：每次改版都必須更新這裡。
    格式 VYYWW.N：YY＝年份後兩碼（27＝2027）、WW＝該年第幾週
-   （01＝第 1 週）、N＝本週第幾次改版（本次 .5）。
-   之後每次改版 N 遞增（.6、.7…）；跨週時 WW＋1、N 歸 1
+   （01＝第 1 週）、N＝本週第幾次改版（本次 .6）。
+   之後每次改版 N 遞增（.7、.8…）；跨週時 WW＋1、N 歸 1
    （例如 V2702.1）；跨年時 YY＋1、WW 歸 01、N 歸 1。 */
-var APP_VERSION = "V2701.5";
+var APP_VERSION = "V2701.6";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -1004,6 +1024,14 @@ document.getElementById("versionStamp").textContent = APP_VERSION;
    θ=120° 剩 50%、θ≤零效角度（預設 90°）0 效，中間線性插值，
    全效/零效兩角度物理設定可調，母球走位與帶開球反求同步套用；
    夾角在設定值起 7° 內（接近下限）黃色警告。
+   裝袋角平面瞄準（2027-01-02 使用者指定）：進袋一律抓兩顎尖
+   連線平面中心（有效寬最大點，pocketAim），不瞄袋腔深處中心
+   （角袋桌角點在平面後方開口半寬處，中袋平面中心即袋口點）。
+   所有進袋路線求解終點、直線進袋方向、假想球（由路線第一段
+   推導）與實際模擬落袋終點皆依此平面中心，容錯最大、路線
+   隨之微調；貼庫平行進袋終點為平行線穿過該平面的點。落袋
+   能量門檻維持原絕對位置（越過平面至袋檐落下點），物理
+   校準係數（鑽石公式/全塞/咬庫/中杆）不變。
    袋口有效寬（2027-01-02）：所有進袋（顆星進袋、母球顆星、
    直線進袋、實際模擬落袋、洗袋）以袋口大小設定（角袋倍率
    ×球徑、中袋＋12.7mm）、開口切角（角袋 142° 顎面與袋軸
@@ -1402,6 +1430,22 @@ function pocketMouth(pk){
 /* 進袋捕捉半徑：約開口半寬內縮 .12 吋（舊固定值角袋 2.15／
    中袋 2.35 即開口 4.5/5 吋時的此公式） */
 function pocketCapR(pk){ return pocketMouth(pk)/2 - 0.12; }
+/* 裝袋角平面瞄準點（2027-01-02 使用者指定）：兩顎尖連線
+   平面中心＝有效寬最大點，進袋瞄這裡容錯最大，不瞄袋腔
+   深處中心。角袋顎尖在兩邊鼻線上距桌角 開口/√2，連線中點
+   即桌角點（pk.x,pk.y）沿袋軸退回開口半寬處（與 pocketGeom
+   的開口中點 M 同一點）；中袋顎尖在長邊鼻線 50±開口/2，
+   平面中心即袋口點本身。袋口大小/球徑改變，平面中心同步
+   移動。自由目標點瞄準點即目標點。所有進袋路線終點、直線
+   方向與假想球皆以此為準；pk.x/pk.y 只留作袋腔幾何/點擊/
+   落袋捕捉的深處參考。 */
+function pocketAimDepth(pk){
+  return pk && pk.type === "corner" ? pocketMouth(pk)/2 : 0;
+}
+function pocketAim(pk){
+  var depth = pocketAimDepth(pk);
+  return {x: pk.x - pk.ax*depth, y: pk.y - pk.ay*depth};
+}
 /* 袋口有效寬判定（所有進袋共用，2027-01-02 使用者指定）：
    入袋方向 dir 與袋口軸（pk.ax,ay）夾角 α、開口寬 W（袋口
    大小設定：角袋倍率×球徑、中袋＋12.7mm）、球徑 D＝2R、
@@ -2517,7 +2561,8 @@ function cuePathRehitsBall(points, center){
 /* 鏡像展開法（對照） */
 function solveMirrorSequence(start, pocket, seq){
   var n = seq.length, qs = new Array(n+1), i;
-  qs[n] = {x:pocket.x, y:pocket.y};
+  var aim = pocketAim(pocket); /* 終點抓裝袋角平面中心 */
+  qs[n] = aim;
   for (i=n-1;i>=0;i--) qs[i] = reflect(qs[i+1], seq[i]);
   var prev = start, contacts = [];
   for (i=0;i<n;i++){
@@ -2527,7 +2572,7 @@ function solveMirrorSequence(start, pocket, seq){
     contacts.push(c);
     prev = c;
   }
-  var points = [start].concat(contacts, [{x:pocket.x, y:pocket.y}]);
+  var points = [start].concat(contacts, [aim]);
   var angles = [];
   for (i=0;i<n;i++){
     var inL = dist(points[i], contacts[i]), outL = dist(contacts[i], points[i+2]);
@@ -2537,14 +2582,15 @@ function solveMirrorSequence(start, pocket, seq){
                  reflection: angleToNormal(outDir, seq[i]), k: 1, spinDelta: 0,
                  speedDelta: 0, reverseFactor: 1, edgeDeg: 90 - angleToNormal(inDir, seq[i])});
   }
-  var lastLen = dist(contacts[n-1], pocket);
-  var finalDir = {x:(pocket.x-contacts[n-1].x)/lastLen, y:(pocket.y-contacts[n-1].y)/lastLen};
+  var lastLen = dist(contacts[n-1], aim);
+  var finalDir = {x:(aim.x-contacts[n-1].x)/lastLen, y:(aim.y-contacts[n-1].y)/lastLen};
   return finalizeRoute(start, pocket, seq, contacts, angles, finalDir,
     {mirror:true, ks:angles.map(function(){ return 1; }), speeds:null, Ts:[], entrySpeed:null});
 }
 function finalizeRoute(start, pocket, seq, contacts, angles, finalDir, extra){
   var n = seq.length, i, j;
-  var points = [start].concat(contacts, [{x:pocket.x, y:pocket.y}]);
+  /* 路線終點＝裝袋角平面中心（兩顎尖連線中點），不畫到袋腔深處 */
+  var points = [start].concat(contacts, [pocketAim(pocket)]);
   var segLens = [], total = 0;
   for (i=0;i<points.length-1;i++){
     var L = dist(points[i], points[i+1]);
@@ -2567,7 +2613,7 @@ function finalizeRoute(start, pocket, seq, contacts, angles, finalDir, extra){
     for (var k=0;k<POCKETS.length;k++){
       var pk = POCKETS[k];
       if (i === points.length-2 && pk.id === pocket.id) continue;
-      var r = pointSegDistance(pk, points[i], points[i+1]);
+      var r = pointSegDistance(pocketAim(pk), points[i], points[i+1]);
       var thresh = pk.type==="corner" ? 2.0 : 2.25;
       if (r.d < thresh && r.t > 0.08 && r.t < 0.92){
         warnings.push("第 " + (i+1) + " 段經過「" + pk.label + "袋」附近，可能提前落袋或撞顎。");
@@ -2602,7 +2648,7 @@ function finalizeRoute(start, pocket, seq, contacts, angles, finalDir, extra){
   return {
     seq: seq.slice(), seqKey: seq.join(">"),
     id: seq.join(">") + "@" + contacts.map(function(c){ return fmt(c.x,1)+","+fmt(c.y,1); }).join(";"),
-    contacts: contacts, points: points,
+    contacts: contacts, points: points, aimDepth: pocketAimDepth(pocket),
     segLens: segLens, total: total, angles: angles, entryAngle: entryAngle,
     entryCheck: entryCheck,
     warnings: warnings, score: score,
@@ -2799,7 +2845,7 @@ function propagateReal(start, pocket, seq, params, firstContact){
       : (i < seq.length - 1
         ? rayHitSide(current, mirrorDir, seq[i+1]) : null);
     var curveFactor = reboundCurveFactor(
-      nextEst ? nextEst.t : (params.objectBank ? 40 : dist(current, pocket)),
+      nextEst ? nextEst.t : (params.objectBank ? 40 : dist(current, pocketAim(pocket))),
       vIn * 0.8);
     var kk = cushionK(vIn, spinEffect, stun,
       cushionParams(params, curveFactor,
@@ -2853,15 +2899,19 @@ function propagateReal(start, pocket, seq, params, firstContact){
       prev = current;
       current = contacts[contacts.length-1];
     } else {
-      var toPocket = {x: pocket.x - current.x, y: pocket.y - current.y};
+      /* 最終段瞄準裝袋角平面中心：miss 以平面中心為準求根，
+         不瞄袋腔深處，容錯最大、路線微調 */
+      var aimPt = pocketAim(pocket);
+      var toPocket = {x: aimPt.x - current.x, y: aimPt.y - current.y};
       var along = toPocket.x*w.x + toPocket.y*w.y;
       if (along < 1.2) return null;
       var miss = w.x*toPocket.y - w.y*toPocket.x;
       var finalBlocked = false, finalCapture = false, captureMargin = -Infinity;
       if (params.objectBank){
-        /* 最終段若先穿出球心活動矩形（撞相鄰邊）且離袋心還遠，
-           實際會先撞邊進不了袋（如左邊淺角往右上袋先撞上邊），
-           此幾何解不成立；袋口捕捉範圍內穿出才算進袋 */
+        /* 最終段若先穿出球心活動矩形（撞相鄰邊）且離裝袋角
+           平面中心還遠，實際會先撞邊進不了袋（如左邊淺角往
+           右上袋先撞上邊），此幾何解不成立；袋口捕捉範圍內
+           穿出才算進袋 */
         var exitT = Infinity;
         if (Math.abs(w.x) > 1e-9){
           var tx1 = (XMIN - current.x)/w.x, tx2 = (XMAX - current.x)/w.x;
@@ -2874,9 +2924,10 @@ function propagateReal(start, pocket, seq, params, firstContact){
         /* 不回傳 null（會切斷 miss 曲線漏根），標記後由 accept 拒絕 */
         if (isFinite(exitT) && along - exitT > 4.4) finalBlocked = true;
         /* 袋口捕捉（與 simulateObjectActual 的 pocketCapture 同模型）：
-           瞄準袋心的根可能先擦相鄰邊被 finalBlocked 淘汰，但偏袋心
-           一點、仍在袋口寬度內的瞄準能乾淨進袋（如子球在右側上方
-           一顆星陡角進右下袋）；finalCapture 標記這類瞄準，
+           瞄準平面中心的根可能先擦相鄰邊被 finalBlocked 淘汰，
+           但偏平面中心一點、仍在袋口寬度內的瞄準能乾淨進袋
+           （如子球在右側上方一顆星陡角進右下袋）；finalCapture
+           標記這類瞄準，
            captureMargin＝捕捉容許距離扣掉穿出邊界後剩餘距離 */
         var capR = pocketCapR(pocket);
         var perp = Math.abs(miss);
@@ -2886,7 +2937,7 @@ function propagateReal(start, pocket, seq, params, firstContact){
           finalCapture = captureMargin >= 0;
         }
       }
-      var finalLen = dist(current, pocket);
+      var finalLen = dist(current, aimPt);
       var finalDecel = params.verticalSpin
         ? segmentDecel(params, decayVertState(vertState, finalLen),
                        finalLen, false)
@@ -2978,9 +3029,10 @@ function solveRealSequence(start, pocket, seq, params){
       }
     }
   });
-  /* 顆星進袋備援：瞄準袋心的根被相鄰邊擋住（finalBlocked）而整序
-     無路線時，袋口寬度內偏一點的瞄準仍可能乾淨進袋（finalCapture）。
-     在 miss 最小的掃描點附近細掃，取捕捉餘裕與偏袋心餘裕兩者
+  /* 顆星進袋備援：瞄準平面中心的根被相鄰邊擋住（finalBlocked）
+     而整序無路線時，袋口寬度內偏一點的瞄準仍可能乾淨進袋
+     （finalCapture）。在 miss 最小的掃描點附近細掃，取捕捉
+     餘裕與偏平面中心餘裕兩者
      較小者最大的一瞄準（窗口中央，不貼顎），作為該序路線；
      已有正常路線時不啟動，既有路線集合不變 */
   if (!routes.length && params.objectBank && scanEvs.length){
@@ -3198,7 +3250,8 @@ function aimShift(real, mirror, pocket){
   var side = real.seq[0], horiz = (side==="top" || side==="bottom");
   var rc = horiz ? real.contacts[0].x : real.contacts[0].y;
   var mc = horiz ? mirror.contacts[0].x : mirror.contacts[0].y;
-  var pc = horiz ? pocket.x : pocket.y;
+  var aimPc = pocketAim(pocket);
+  var pc = horiz ? aimPc.x : aimPc.y;
   var delta = rc - mc;
   return {delta:delta, toward: delta * (pc >= mc ? 1 : -1),
           abs: Math.abs(delta), diamonds: Math.abs(delta) / 12.5};
@@ -3530,12 +3583,16 @@ function compensationText(compDist, compLat){
   if (!(compDist > COMP_EPS)) return "不需補償";
   return (compLat >= 0 ? "往右補償 " : "往左補償 ") + fmt(compDist,2) + " 吋";
 }
-/* 袋口捕捉：軌跡朝袋心去（perp 小）時，球心會先跨過球心邊界線
-   （貼邊直線進角袋尤其明顯，子球貼右邊往右上袋、球心在袋口前
-   5 吋就跨線），那是擦著顆星進袋口，不是撞邊反彈到對面。
-   容許擦邊距離隨瞄準正中程度縮放：正對袋心容許袋口寬＋捕捉半徑，
-   偏到捕捉邊緣只剩捕捉半徑——偏線撞顆星仍正常反彈，不假進袋。
-   hitT＝軌跡先碰到球心邊界的距離（母球撞邊當下 hitT=0）。 */
+/* 袋口捕捉：軌跡朝裝袋角平面中心去（perp 小）時，球心會先
+   跨過球心邊界線（貼邊直線進角袋尤其明顯，子球貼右邊往
+   右上袋、球心在袋口前 5 吋就跨線），那是擦著顆星進袋口，
+   不是撞邊反彈到對面。perp 以平面中心為準（瞄平面中心
+   容錯最大，不因袋腔深處偏線被誤判）；容許擦邊距離隨瞄準
+   正中程度縮放：正對平面中心容許袋口寬＋捕捉半徑，偏到
+   捕捉邊緣只剩捕捉半徑——偏線撞顆星仍正常反彈，不假進袋。
+   s＝到平面中心的投影距離；擦邊容許換算回原袋腔深處基準
+   （s＋平面深度×cos入袋角），落袋門檻絕對位置不變、校準
+   不動。hitT＝軌跡先碰到球心邊界的距離（撞邊當下 hitT=0）。 */
 function pocketCapture(pos, dir, hitT){
   var best = null, bestS = Infinity;
   POCKETS.forEach(function(pk){
@@ -3543,14 +3600,17 @@ function pocketCapture(pos, dir, hitT){
        沿庫斜衝中袋等軌跡改撞顎/反彈，不假進袋 */
     var chk = pocketEntryCheck(pk, dir);
     if (chk && !chk.ok) return;
-    var vx = pk.x - pos.x, vy = pk.y - pos.y;
+    var aim = pocketAim(pk);
+    var vx = aim.x - pos.x, vy = aim.y - pos.y;
     var s = vx*dir.x + vy*dir.y;
     if (s < 0.5) return;
     var perp = Math.abs(vx*dir.y - vy*dir.x);
     var capR = pocketCapR(pk);
     if (perp >= capR || s >= bestS) return;
     var grazeAllowance = pocketMouth(pk) * (1 - perp/capR) + capR;
-    if (s <= hitT + grazeAllowance){ best = pk; bestS = s; }
+    var deepS = s + pocketAimDepth(pk) *
+      Math.max(0, dir.x*pk.ax + dir.y*pk.ay);
+    if (deepS <= hitT + grazeAllowance){ best = pk; bestS = s; }
   });
   return best ? {pocket:best, s:bestS} : null;
 }
@@ -3592,9 +3652,14 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
     var capture = pocketCapture(pos, d, hitT);
     var capPocket = capture ? capture.pocket : null;
     var capT = capture ? capture.s : Infinity;
-    /* 進袋力量以到袋口（袋心前約 1.6 吋）為準：到得了袋口就落袋，
-       不必還有速度走到袋心；到不了就停在袋前，不畫假進袋 */
-    var eventT = capPocket ? Math.max(capT - 1.6, 0.5) : hitT;
+    /* 進袋力量以越過裝袋角平面、到袋檐落下點為準：平面中心
+       沿袋軸再深（平面深度×cos入袋角−1.6）吋，與舊袋腔深處
+       前 1.6 吋同一絕對位置，校準不變；到得了就落袋，不必
+       還有速度走到袋腔深處；到不了就停在袋前，不畫假進袋 */
+    var eventT = capPocket ? Math.max(capT +
+      pocketAimDepth(capPocket) *
+        Math.max(0, d.x*capPocket.ax + d.y*capPocket.ay) - 1.6, 0.5)
+      : hitT;
     if (!isFinite(eventT) || eventT > maxDist){
       points.push({x: pos.x + d.x*maxDist, y: pos.y + d.y*maxDist});
       break;
@@ -3606,10 +3671,11 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
     }
     var vIn = Math.sqrt(vInSq);
     if (capPocket){
-      /* 貼庫平行進袋：終點畫平行進袋點，子球沿庫平行不斜向袋心；
-         方向須與平行線一致（顆星反彈後斜進袋仍畫到袋心） */
+      /* 貼庫平行進袋：終點畫平行線穿過裝袋角平面的點，子球
+         沿庫平行不斜向袋腔；方向須與平行線一致（顆星反彈後
+         斜進袋仍畫到平面中心） */
       var parEntry = parallelRailEntry(pos, capPocket);
-      var capEnd = {x:capPocket.x, y:capPocket.y};
+      var capEnd = pocketAim(capPocket);
       if (parEntry){
         var parLen = dist(pos, parEntry) || 1;
         var parDot = ((parEntry.x-pos.x)*d.x +
@@ -3684,6 +3750,7 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
   var finalDir = {x:(points[points.length-1].x-points[points.length-2].x)/lastSeg,
                   y:(points[points.length-1].y-points[points.length-2].y)/lastSeg};
   return {seq:seq, seqKey:seq.join(">"), id:"actual", contacts:contacts,
+    aimDepth: pocketAimDepth(pocket),
     points:points, segLens:segLens, total:total, angles:angles, ks:ks,
     speeds:speeds, Ts:Ts, entrySpeed:entrySpeed, reaches:reaches,
     jawHit:jawHit, endPocket:endPocket,
@@ -3810,7 +3877,8 @@ function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength
       if (side === "top") contact.y = YMAX;
       pos = contact;
       pushCueSample(pos.x, pos.y, t, Math.sqrt(v.x*v.x + v.y*v.y));
-      /* 母球擦邊朝袋心去：與子球同一袋口捕捉判定，洗袋不反彈帶開 */
+      /* 母球擦邊朝裝袋角平面中心去：與子球同一袋口捕捉判定，
+         洗袋不反彈帶開 */
       var grazeDir = speed > 1e-6 ? {x:v.x/speed, y:v.y/speed} : null;
       var graze = grazeDir ? pocketCapture(contact, grazeDir, 0) : null;
       if (graze){
@@ -3950,7 +4018,7 @@ function computeCueSim(pocket){
     travel.stop = actualRoute.stop;
     actualRoute.travel = travel;
     missDist = actualRoute.reaches ? 0
-      : polylineMissDistance(actualRoute.points, pocket);
+      : polylineMissDistance(actualRoute.points, pocketAim(pocket));
   }
   var warnings = [];
   if (impossible)
@@ -3969,7 +4037,7 @@ function computeCueSim(pocket){
       (comp.compDist > COMP_EPS ? "已套用" : "") +
       "（擠偏 " + fmtSigned(throwInfo.total,1) + "°），子球停在 (" +
       fmt(actualRoute.stop.x,1) + ", " + fmt(actualRoute.stop.y,1) + ")，距「" +
-      pocket.label + "袋」約 " + fmt(dist(actualRoute.stop, pocket),1) +
+      pocket.label + "袋」約 " + fmt(dist(actualRoute.stop, pocketAim(pocket)),1) +
       " 吋（力量不足或塞轉移改變撞顆星反彈）。"});
   if (!impossible && actualRoute && actualRoute.endPocket &&
       actualRoute.endPocket.id !== pocket.id)
@@ -3992,7 +4060,7 @@ function computeCueSim(pocket){
   if (!impossible && info.cueReach && !actualRoute && !idealTravel.reaches)
     warnings.push({bad:true, text:"力量不足：子球沿理想路線停在 (" + fmt(idealTravel.stop.x,1) + ", " +
       fmt(idealTravel.stop.y,1) + ")，已走 " + fmtDistM(idealTravel.totalM) + "，距「" + pocket.label +
-      "袋」還差 " + fmt(dist(idealTravel.stop, pocket),1) + " 吋。"});
+      "袋」還差 " + fmt(dist(idealTravel.stop, pocketAim(pocket)),1) + " 吋。"});
   if (effectiveCushions() === 0 &&
       segmentHitsBall(state.ball, selectedRoute.points[1], state.cue))
     warnings.push({bad:true, text:"母球擋在子球進袋路線上，子球會先敲到母球。"});
@@ -4042,12 +4110,18 @@ function computeCueSim(pocket){
 /* ---- 路線淘汰：最高速仍動能不足 ----
    同打點（塞/推拉桿不變）下以目前速度與最高速 4 m/s 各算一次
    子球初速（補償瞄準＋切角 cosφ）與沿路線逐段耗能後的到袋
-   距離：任一速度走得完（到袋口捕捉範圍，袋心前 1.6 吋）就
+   距離：任一速度走得完（越過裝袋角平面到袋檐落下點）就
    保留——目前速度不足但加速可行者保留並由既有警告提示動能
    不足；兩者都走不完（極薄切子球幾乎沒能量等）直接淘汰。
    母球顆星同理以母球本身初速（目前/最高）沿路線耗能判定。 */
 function travelReachesPocket(route, travel){
-  return travel.reaches || travel.totalInch >= route.total - 1.6;
+  /* 路線終點已改裝袋角平面中心，落袋門檻維持原絕對位置：
+     平面中心沿入袋方向再走（平面深度×cos入袋角−1.6）吋，
+     即舊袋腔深處前 1.6 吋，動能校準不變 */
+  var depth = route.aimDepth || 0;
+  var cosEntry = Math.cos((route.entryAngle || 0) * Math.PI/180);
+  return travel.reaches ||
+    travel.totalInch >= route.total + depth*cosEntry - 1.6;
 }
 function objectRouteEnergyFeasible(route, pocket, params){
   var info = collisionInfo(route, pocket);
@@ -4075,7 +4149,7 @@ function bankRouteEnergyFeasible(route, params, freeTarget){
   for (var i=0;i<speeds.length;i++){
     var travel = objectTravel(route, speeds[i], params);
     /* 自由目標點：停在球半徑內（球身覆蓋該點）即到達；
-       袋口維持袋心前 1.6 吋的捕捉範圍 */
+       袋口維持越過裝袋角平面到袋檐落下點的捕捉範圍 */
     if (freeTarget
         ? (travel.reaches || travel.totalInch >= route.total - BALL_R)
         : travelReachesPocket(route, travel))
@@ -5932,7 +6006,9 @@ var $ = function(id){ return document.getElementById(id); };
    進袋。貼庫判定：球緣距相鄰庫 ≤0.4 吋（拖到庫邊夾限即恰好
    貼庫，留近貼容差）；只適用角袋（中袋斜進才是正解）與直線
    進袋（顆星進袋先撞邊、反彈方向由物理決定，不套平行）。
-   回傳平行進袋點（袋口端、與子球同高/同列），不適用回 null。
+   回傳平行線穿過裝袋角平面（兩顎尖連線）的點——終點在平面
+   上、與子球同高/同列，不畫進袋腔深處；子球已在平面前
+   1 吋內時終點取前方 1 吋維持平行方向。不適用回 null。
    母球走位/帶開球子球與母球顆星直線共用 directRoute，
    objectDir/假想球/θ/瞄準圖/模擬皆由路線第一段推導，同步平行。 */
 function parallelRailEntry(start, pocket){
@@ -5940,19 +6016,26 @@ function parallelRailEntry(start, pocket){
   var cands = [
     {gap: pocket.y > TABLE_H/2 ? TABLE_H-(start.y+BALL_R)
                                : start.y-BALL_R,
-     entry:{x:pocket.x, y:start.y}},
+     dir:{x: pocket.x > TABLE_W/2 ? 1 : -1, y:0}},
     {gap: pocket.x > TABLE_W/2 ? TABLE_W-(start.x+BALL_R)
                                : start.x-BALL_R,
-     entry:{x:start.x, y:pocket.y}}
+     dir:{x:0, y: pocket.y > TABLE_H/2 ? 1 : -1}}
   ];
   var best = cands[0].gap <= cands[1].gap ? cands[0] : cands[1];
   if (best.gap > 0.4) return null;
-  if (dist(start, best.entry) < 1) return null;
-  return best.entry;
+  /* 平行線與裝袋角平面交點：平面過平面中心、法線＝袋軸 */
+  var aim = pocketAim(pocket);
+  var denom = best.dir.x*pocket.ax + best.dir.y*pocket.ay;
+  if (Math.abs(denom) < 1e-9) return null;
+  var t = ((aim.x-start.x)*pocket.ax +
+           (aim.y-start.y)*pocket.ay) / denom;
+  if (t < 1) t = 1;
+  return {x: start.x + best.dir.x*t, y: start.y + best.dir.y*t};
 }
 function directRoute(start, pocket){
   var entry = parallelRailEntry(start, pocket);
-  var end = entry || {x:pocket.x, y:pocket.y};
+  /* 直線終點抓裝袋角平面中心（貼庫平行則為穿平面點） */
+  var end = entry || pocketAim(pocket);
   var L = dist(start, end);
   var dir = {x:(end.x-start.x)/L, y:(end.y-start.y)/L};
   /* 直線進袋同有效寬判定（母球走位/帶開球/母球顆星直線）：
@@ -5964,7 +6047,7 @@ function directRoute(start, pocket){
     warnings.push(pocketEntryText(pocket, entryCheck) +
       "，接近擦顎，瞄準容錯小。");
   return {seq:[], seqKey:"", id:"direct", contacts:[],
-    parallelRail:!!entry,
+    parallelRail:!!entry, aimDepth: pocketAimDepth(pocket),
     points:[{x:start.x,y:start.y}, end],
     segLens:[L], total:L, angles:[], entryAngle: pocket.free ? 0 :
       Math.acos(clamp(dir.x*pocket.ax+dir.y*pocket.ay,-1,1))*180/Math.PI,
@@ -7259,7 +7342,7 @@ function renderResult(){
       html += '<div class="warnings"><div class="warning bad">力量不足：母球停在 (' +
         fmt(r.travel.stop.x,1) + ', ' + fmt(r.travel.stop.y,1) + ')，已走 ' +
         fmtDistM(r.travel.totalM) + '，距「' + bankTargetName(pocket) + '」還差 ' +
-        fmt(dist(r.travel.stop, pocket),1) + ' 吋。</div></div>';
+        fmt(dist(r.travel.stop, pocketAim(pocket)),1) + ' 吋。</div></div>';
     html += '<h3>每段長度與速度</h3>' + objectSegmentRowsHtml(r, r.travel, pocket, "母球");
     box.innerHTML = html;
     return;
@@ -7305,7 +7388,7 @@ function renderResult(){
     html += '<div class="warnings"><div class="warning bad">力量不足：母球停在 (' +
       fmt(r.travel.stop.x,1) + ', ' + fmt(r.travel.stop.y,1) + ')，已走 ' +
       fmtDistM(r.travel.totalM) + '，距「' + bankTargetName(pocket) + '」還差 ' +
-      fmt(dist(r.travel.stop, pocket),1) + ' 吋。</div></div>';
+      fmt(dist(r.travel.stop, pocketAim(pocket)),1) + ' 吋。</div></div>';
   if (r.warnings.length)
     html += '<div class="warnings">' + r.warnings.map(function(w){ return '<div class="warning">'+w+'</div>'; }).join("") + '</div>';
   html += '<h3>每顆星接觸點</h3>' + contactRowsHtml(r.contacts, false);
@@ -8084,7 +8167,7 @@ var SETTING_INFO = [
   ["clothRange","phys","布面滾動摩擦 a","球在檯面滾動的減速度，調大停得越快，影響停點與動能是否足夠。預設 0.15 m/s²。"],
   ["ballERange","phys","母子球碰撞 e","母子球碰撞恢復係數，越高子球得到的速度越多。預設 0.95。"],
   ["cutLimitRange","phys","極限進球角度（最小夾角）","母球—子球—袋口夾角 θ 的最小值，預設 92°；小於此值判定無法直接進球，顆星進袋不受限。"],
-  ["pocketSizeRange","phys","袋口大小（球徑倍率）","角袋開口為球徑倍率，預設1.8、可調1.6–2.0；中袋再寬12.7mm。進袋以開口×進袋角、切角（角142°/中104°）與球徑算有效寬，不夠拒絕路線。"],
+  ["pocketSizeRange","phys","袋口大小（球徑倍率）","角袋開口為球徑倍率，預設1.8、可調1.6–2.0；中袋再寬12.7mm。瞄準抓兩顎尖平面中心；進袋以開口×進袋角、切角與球徑算有效寬，不夠拒絕。"],
   ["mirrorLockToggle","toggle","鎖定 k＝1（鏡像）","強制反彈角＝入射角的等角鏡像路線，忽略球速、塞與摩擦，方便對照理想值。"],
   ["englishRemainRange","phys","塞效應剩餘（3 m/s 基準）","球速越快塞越踢不動。慢速全效，3 m/s 只剩此比例，4 m/s 約剩 24%。"],
   ["reverseRatioRange","phys","逆塞效應（順塞比例）","逆塞改變顆星角度的幅度為順塞的此比例，預設 65%，另疊加小邊夾角衰減。"],
@@ -8800,7 +8883,7 @@ $("playBtn").addEventListener("click", function(){
     } else {
       var pos = objectPosAtTime(route, travel, tAfter);
       /* 自由目標點到達不縮小（不落袋）；進袋（目標袋或實際
-         落入其他袋）才縮小入袋，到袋心時消失，不留在袋口 */
+         落入其他袋）才縮小入袋，到裝袋角平面時消失，不留在袋口 */
       var dropsIn = (travel.reaches || route.endPocket) &&
         !(state.mode === "bank" && state.bankTargetFree);
       var shrink = dropsIn && tAfter > travel.time - 0.12
@@ -9889,7 +9972,7 @@ function runSelfTests(){
     " straightKept=" + straightKept); }
   /* 截圖案例回歸（2027-01-01）：顆星進袋 1 顆星，子球右側 (92.2,26.2)、
      目標右下袋、母球左下 (72.4,10.5)，推桿 70% 無塞 2.70 m/s。
-     瞄準袋心的上方一顆星根最終段先擦右邊被淘汰，但袋口寬度內
+     瞄準平面中心的上方一顆星根最終段先擦右邊被淘汰，袋口寬內
      偏一點的瞄準（接觸點 x≈94.7）實際能進袋，路線必須出現、
      不被淘汰規則誤殺，且實際模擬進右下袋 */
   var shotSaved = {mode:state.mode, cue:state.cue, ball:state.ball,
@@ -9949,19 +10032,25 @@ function runSelfTests(){
     (shotTopActual ? shotTopActual.reaches : "無")); }
   /* 貼庫平行瞄準：子球貼上庫進右上袋→路線水平、假想球正左方
      同高中心距 2R 相切；貼右庫進右上袋→路線垂直、假想球正下方
-     2R；擠偏補償假想球中心距同為 2R；非貼庫/中袋不套平行 */
+     2R；擠偏補償假想球中心距同為 2R；非貼庫/中袋不套平行。
+     終點在裝袋角平面上（(終點−平面中心)·袋軸≈0），不進袋腔 */
   var parTopBall = {x:80, y:YMAX}, parTopRoute =
     directRoute(parTopBall, pocketById("tr"));
   var parRightBall = {x:XMAX, y:38}, parRightRoute =
     directRoute(parRightBall, pocketById("tr"));
   var parComp = compensatedAim({x:60,y:30}, parTopBall, {x:1,y:0},
     1.5, "none", 0, "stun", 2.2, CLOTH_DECEL, 0.8, {});
+  var parAim = pocketAim(pocketById("tr"));
+  function onAimPlane(pt){
+    var pk = pocketById("tr");
+    return Math.abs((pt.x-parAim.x)*pk.ax + (pt.y-parAim.y)*pk.ay) < 1e-9;
+  }
   var parOk = parTopRoute.parallelRail &&
-    parTopRoute.points[1].x === 100 &&
+    parTopRoute.points[1].x < 100 && onAimPlane(parTopRoute.points[1]) &&
     Math.abs(parTopRoute.points[1].y - parTopBall.y) < 1e-9 &&
     parRightRoute.parallelRail &&
     Math.abs(parRightRoute.points[1].x - parRightBall.x) < 1e-9 &&
-    parRightRoute.points[1].y === 50 &&
+    parRightRoute.points[1].y < 50 && onAimPlane(parRightRoute.points[1]) &&
     Math.abs(dist(parComp.ghost, parTopBall) - 2*BALL_R) < 1e-9 &&
     Math.abs(parComp.ghost.y - parTopBall.y) < 1e-9 &&
     Math.abs(parComp.ghost.x - (parTopBall.x - 2*BALL_R)) < 1e-9 &&
@@ -9969,12 +10058,66 @@ function runSelfTests(){
     !directRoute({x:80,y:40}, pocketById("tr")).parallelRail &&
     !directRoute(parTopBall, pocketById("tm")).parallelRail;
   if (parOk){
-    msgs.push("貼庫平行瞄準：貼上庫路線水平、假想球正左方同高距 2R 相切（補償假想球同距），貼右庫路線垂直；非貼庫/中袋不套平行");
+    msgs.push("貼庫平行瞄準：貼上庫路線水平、假想球正左方同高距 2R 相切（補償假想球同距），貼右庫路線垂直，終點皆在裝袋角平面上；非貼庫/中袋不套平行");
   } else { ok = false; msgs.push("貼庫平行瞄準異常 top=" +
     parTopRoute.points[1].x + "," + fmt(parTopRoute.points[1].y,2) +
     " right=" + fmt(parRightRoute.points[1].x,2) + "," +
     parRightRoute.points[1].y + " ghostDist=" +
     fmt(dist(parComp.ghost, parTopBall),3)); }
+  /* 裝袋角平面瞄準（2027-01-02 使用者指定）：角袋瞄準點＝
+     兩顎尖連線中點（桌角沿袋軸退開口半寬）、中袋＝袋口點；
+     直線/現實求解/鏡像路線終點與假想球方向皆依平面中心，
+     實際模擬落袋終點同；袋口倍率改變平面中心同步移動 */
+  var aimSavedRatio = state.pocketRatio;
+  state.pocketRatio = DEFAULT_POCKET_RATIO;
+  var aimPk = pocketById("tr"), aimPt2 = pocketAim(aimPk);
+  var aimDepthDefault = pocketAimDepth(aimPk);
+  var aimCt = pocketMouth(aimPk) * Math.SQRT1_2;
+  var aimMid = {x:(100-aimCt+100)/2, y:(50+50-aimCt)/2};
+  var aimDirect = directRoute({x:60,y:30}, aimPk);
+  var aimDirVec = {x:aimDirect.points[1].x-60, y:aimDirect.points[1].y-30};
+  var aimDirLen = Math.sqrt(aimDirVec.x*aimDirVec.x + aimDirVec.y*aimDirVec.y);
+  var aimGhost = {x:60-aimDirVec.x/aimDirLen*2*BALL_R,
+                  y:30-aimDirVec.y/aimDirLen*2*BALL_R};
+  var aimRoutes = solveRealSequence({x:35,y:25}, aimPk, ["bottom"], defParams);
+  var aimMirror = solveMirrorSequence({x:35,y:25}, aimPk, ["bottom"]);
+  var aimActual = simulateObjectActual({x:60,y:30},
+    {x:aimDirVec.x/aimDirLen, y:aimDirVec.y/aimDirLen}, 2, 0, defParams, aimPk);
+  state.pocketRatio = 1.6;
+  var aimTightDepth = pocketAimDepth(aimPk);
+  state.pocketRatio = 2.0;
+  var aimWideDepth = pocketAimDepth(aimPk);
+  state.pocketRatio = aimSavedRatio;
+  function endsAtAim(route){
+    if (!route) return false;
+    var end = route.points[route.points.length-1];
+    return dist(end, aimPt2) < 1e-9;
+  }
+  var aimOk = dist(aimPt2, aimMid) < 1e-9 &&
+    Math.abs(aimDepthDefault - DEFAULT_POCKET_RATIO*BALL_R) < 1e-9 &&
+    pocketAim(pocketById("tm")).x === 50 &&
+    pocketAim(pocketById("tm")).y === 50 &&
+    endsAtAim(aimDirect) &&
+    Math.abs((aimPt2.x-60)*aimDirVec.y - (aimPt2.y-30)*aimDirVec.x) < 1e-9 &&
+    Math.abs(dist(aimGhost, {x:60,y:30}) - 2*BALL_R) < 1e-9 &&
+    aimRoutes.length > 0 && aimRoutes.every(endsAtAim) &&
+    endsAtAim(aimMirror) &&
+    aimActual.reaches && endsAtAim(aimActual) &&
+    Math.abs(aimTightDepth - 1.6*BALL_R) < 1e-9 &&
+    Math.abs(aimWideDepth - 2.0*BALL_R) < 1e-9;
+  if (aimOk){
+    msgs.push("裝袋角平面瞄準：右上袋平面中心 (" + fmt(aimPt2.x,2) + ", " +
+      fmt(aimPt2.y,2) + ")＝兩顎尖連線中點（桌角退 " +
+      fmt(aimDepthDefault,2) + " 吋）、中袋即袋口點；直線/一顆星求解/" +
+      "鏡像/實際模擬終點與假想球皆依平面中心，倍率 1.6→2.0 平面深度 " +
+      fmt(aimTightDepth,2) + "→" + fmt(aimWideDepth,2) + " 吋同步");
+  } else { ok = false; msgs.push("裝袋角平面瞄準異常 aim=" +
+    fmt(aimPt2.x,2) + "," + fmt(aimPt2.y,2) + " mid=" +
+    fmt(aimMid.x,2) + "," + fmt(aimMid.y,2) + " direct=" +
+    endsAtAim(aimDirect) + " routes=" + aimRoutes.length + "/" +
+    aimRoutes.every(endsAtAim) + " mirror=" + endsAtAim(aimMirror) +
+    " actual=" + aimActual.reaches + "/" + endsAtAim(aimActual) +
+    " depth=" + fmt(aimTightDepth,2) + "/" + fmt(aimWideDepth,2)); }
   /* 袋口有效寬（2027-01-02）：入袋角 α、開口寬（倍率×球徑、
      中袋＋12.7mm）、切角（角142°/中104°顎面收窄）與球徑合成
      有效寬，不足直接拒絕路線。1.8 倍：中袋 α45° 可進、60°
