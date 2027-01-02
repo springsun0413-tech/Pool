@@ -860,7 +860,7 @@
 /* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
    格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
    同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 12:38";
+var APP_VERSION = "v2027.01.02 12:45";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -986,6 +986,12 @@ var RACK = computeRack();
 var CLOTH_DECEL = 0.15;      /* 布面滾動摩擦減速度預設 m/s^2（可調） */
 var BALL_E = 0.95;           /* 母子球碰撞恢復係數預設（可調） */
 var SLIDE_MU_G = 0.18 * 9.81;/* 滑動摩擦減速度 m/s^2 */
+var CUSHION_SPIN_RETAIN = 0.79; /* 撞邊後上下旋（q 接地面表面速度）
+                                保留比例，與 vertEff 每顆星衰減 ×0.79
+                                同一模型：推桿上旋撞邊後仍往前驅動、
+                                拉桿下旋仍往後拉，不可清成純滾動，
+                                否則貼庫厚球強推切線撞邊反彈後會
+                                一路往後退（2027-01-02 截圖修正） */
 var INCH_M = 0.0254;
 var MAX_ENGLISH_DEG = 30;    /* 滿順塞在第一顆星改變反射角上限（逆塞再乘比例） */
 var MAX_FOLLOW_DEG = 13;     /* 滿推桿（上旋）第一顆星反彈拉長上限 */
@@ -3438,7 +3444,9 @@ function polylineMissDistance(points, target){
    q＝旋轉在接地面造成的表面速度（滾動時 q=-v）。
    定桿 q=0；跟桿 q=-c·V·aim；拉桿 q=+c·V·aim。
    滑動摩擦 a=-μg·û，dq/dt=2.5a，路徑自然彎曲；
-   撞邊套現實反射模型＋塞（omega），撞後回到滾動。 */
+   撞邊套現實反射模型＋塞（omega），上下旋 q 保留
+   CUSHION_SPIN_RETAIN 比例續行彎曲（強推貼庫厚球切線
+   撞邊反彈後上旋仍把母球往前帶，不往後退）。 */
 function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength, omega, params){
   var n = objectDir;
   var vAlong = V * (aimDir.x*n.x + aimDir.y*n.y);
@@ -3588,7 +3596,10 @@ function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength
         inDir:{x:v.x/speedIn, y:v.y/speedIn}, t:t});
       seq.push(side);
       v = {x:w.x*vOut, y:w.y*vOut};
-      q = {x:-v.x, y:-v.y};
+      /* 上下旋撞邊保留（×0.79）：推桿反彈後上旋續推往前彎、
+         拉桿下旋續拉往後彎；清成純滾動會讓強推母球反彈後
+         一路往後退到對邊（截圖 θ162° 貼右庫厚球案例） */
+      q = {x:q.x*CUSHION_SPIN_RETAIN, y:q.y*CUSHION_SPIN_RETAIN};
       om = omAfter;
       wzSpeed = speedIn;
       pos = {x: contact.x + w.x*0.02, y: contact.y + w.y*0.02};
@@ -4520,7 +4531,10 @@ function simulateCarom(cand, keepPath){
             cueSeq.push(side);
           }
           b.v = {x:wDir.x*kk.vOut, y:wDir.y*kk.vOut};
-          b.q = {x:-b.v.x, y:-b.v.y};
+          /* 同 simulateCuePath：上下旋撞邊保留 ×0.79，
+             推桿續推、拉桿續拉，不清成純滾動 */
+          b.q = {x:b.q.x*CUSHION_SPIN_RETAIN,
+                 y:b.q.y*CUSHION_SPIN_RETAIN};
           b.omega = bOmegaAfter;
           if (b.id === "cue"){
             b.wzSpeed = spIn;
@@ -8767,6 +8781,79 @@ function runSelfTests(){
     msgs.push("切球定桿沿切線分離（與子球方向夾角近 90°），母球撞邊 " +
       seqLabel(cutSim.seq) + "，停點 (" + fmt(cutSim.stop.x,0) + "," + fmt(cutSim.stop.y,0) + ")");
   } else { ok = false; msgs.push("切線分離案例異常 dot=" + fmt(tangentDot,3)); }
+  /* 厚球推/定/拉方向（2027-01-02 截圖 θ162.2° 貼右庫、強推
+     3.10 m/s 母球往左橫退到左庫）：切線殘速往右撞右庫本身
+     正確，但推桿上旋撞邊後必須保留續推往前（朝子球/袋口
+     方向彎），不可清成純滾動一路退到左庫；定桿沿切線反彈
+     往左、拉桿下旋保留續拉往左下退。開闊處同厚球：推桿
+     往前衝、定桿走切線、拉桿往後退。 */
+  var thickBall = {x:97.4, y:36}, thickCue = {x:88, y:11};
+  var thickDir = {x:0, y:1};
+  var thickSims = {};
+  ["follow","stun","draw"].forEach(function(mode){
+    var str = mode === "stun" ? 0 : 0.95;
+    var compT = compensatedAim(thickCue, thickBall, thickDir, 3.1,
+      "none", 0, mode, 3.10, CLOTH_DECEL, str,
+      {transferBase:SPIN_TRANSFER, ballRestitution:BALL_E});
+    var pT = physicsParams(); pT.lockMirror = false;
+    pT.followTangentFactor = followTangentFactor(162.2);
+    thickSims[mode] = simulateCuePath(compT.ghostComp, compT.aimDir,
+      compT.throwInfo.compDir, compT.vImp, mode,
+      str * (0.35 + 0.65 * compT.spinBuild),
+      compT.throwInfo.omegaCue, pT);
+    thickSims[mode].ghost = compT.ghostComp;
+  });
+  function simExtreme(sim, key, isMin){
+    return sim.samples.reduce(function(acc, s){
+      return isMin ? Math.min(acc, s[key]) : Math.max(acc, s[key]);
+    }, isMin ? Infinity : -Infinity);
+  }
+  var folMinX = simExtreme(thickSims.follow, "x", true);
+  var folMaxY = simExtreme(thickSims.follow, "y", false);
+  var folGhostY = thickSims.follow.ghost.y;
+  var drawStop = thickSims.draw.stop, stunStop = thickSims.stun.stop;
+  var thickOk = thickSims.follow.contacts.length >= 1 &&
+      thickSims.follow.contacts[0].side === "right" &&
+      folMinX > 40 && folMaxY > folGhostY + 8 &&
+      stunStop.x < thickSims.stun.ghost.x - 30 &&
+      drawStop.y < thickSims.draw.ghost.y - 2 &&
+      drawStop.x < thickSims.draw.ghost.x - 30;
+  /* 開闊處厚球（子球往北、母球西南、φ≈19°）：推桿停點在
+     假想球前方（北）、定桿沿切線往東、拉桿退到假想球後方 */
+  var openBall = {x:60, y:32}, openCue = {x:50.6, y:7};
+  var openSims = {};
+  ["follow","stun","draw"].forEach(function(mode){
+    var str = mode === "stun" ? 0 : 0.95;
+    var compO = compensatedAim(openCue, openBall, thickDir, 3.1,
+      "none", 0, mode, 3.10, CLOTH_DECEL, str,
+      {transferBase:SPIN_TRANSFER, ballRestitution:BALL_E});
+    var pO = physicsParams(); pO.lockMirror = false;
+    pO.followTangentFactor = followTangentFactor(162.2);
+    openSims[mode] = simulateCuePath(compO.ghostComp, compO.aimDir,
+      compO.throwInfo.compDir, compO.vImp, mode,
+      str * (0.35 + 0.65 * compO.spinBuild),
+      compO.throwInfo.omegaCue, pO);
+    openSims[mode].ghost = compO.ghostComp;
+  });
+  var openOk = openSims.follow.stop.y > openSims.follow.ghost.y + 8 &&
+    openSims.stun.stop.x > openSims.stun.ghost.x + 8 &&
+    Math.abs(openSims.stun.stop.y - openSims.stun.ghost.y) < 6 &&
+    openSims.draw.stop.y < openSims.draw.ghost.y - 4;
+  if (thickOk && openOk){
+    msgs.push("厚球推/定/拉方向：貼右庫強推切線撞右邊後上旋續推往前彎" +
+      "（最左 x=" + fmt(folMinX,0) + "、最高 y=" + fmt(folMaxY,0) +
+      "，不退到左庫）、定桿反彈往左停 (" + fmt(stunStop.x,0) + "," +
+      fmt(stunStop.y,0) + ")、拉桿往左下退停 (" + fmt(drawStop.x,0) +
+      "," + fmt(drawStop.y,0) + ")；開闊處推桿往前衝、定桿走切線、拉桿往後退");
+  } else { ok = false; msgs.push("厚球推/定/拉方向異常 folMinX=" +
+    fmt(folMinX,1) + " folMaxY=" + fmt(folMaxY,1) + " ghostY=" +
+    fmt(folGhostY,1) + " stunStop=(" + fmt(stunStop.x,1) + "," +
+    fmt(stunStop.y,1) + ") drawStop=(" + fmt(drawStop.x,1) + "," +
+    fmt(drawStop.y,1) + ") open fol=(" + fmt(openSims.follow.stop.x,1) +
+    "," + fmt(openSims.follow.stop.y,1) + ") stun=(" +
+    fmt(openSims.stun.stop.x,1) + "," + fmt(openSims.stun.stop.y,1) +
+    ") draw=(" + fmt(openSims.draw.stop.x,1) + "," +
+    fmt(openSims.draw.stop.y,1) + ")"); }
   /* 能量分配：直球 φ=0 子球拿 e球、母球殘速 0；φ=60° 子球約一半、動能約 25% */
   var e0 = collisionEnergy(0, BALL_E), e60 = collisionEnergy(60, BALL_E);
   if (Math.abs(e0.objRatio - 0.95) < 1e-9 && Math.abs(e0.cueRatio) < 1e-9 &&
@@ -9241,8 +9328,10 @@ function runSelfTests(){
     tailVals.map(function(v){ return fmt(v,2); }).join("/")); }
   /* 截圖情境回歸（θ≈108° 極薄切、上中袋、初速 1.5 定桿）：
      母球切線近正撞右邊，無塞原路返回；右塞順塞 95% 應全效踢向
-     南側、路線越過第一顆星繼續到停點，且與母球顆星模式在假想球
-     位置以切線殘速帶全右塞打邊的反彈角接近（等效模型） */
+     南側，且與母球顆星模式在假想球位置以切線殘速帶全右塞打邊
+     的反彈角接近（等效模型）。定桿滑動到右庫已建立滾動旋轉，
+     撞邊保留（CUSHION_SPIN_RETAIN）後反彈被旋轉拉回、停在
+     近右庫處，不再一路滾到左側（2027-01-02 強推往後退修正） */
   var shotBall = {x:50.2, y:40.8}, shotCue = {x:17.1, y:29.5};
   var shotPocket = pocketById("tm");
   var shotRoute2 = directRoute(shotBall, shotPocket);
@@ -9279,7 +9368,7 @@ function runSelfTests(){
   if (shotC0 && shotC1 && shotC1.side === "right" &&
       shotC1.incidence < 5 && shotC1.reflection > 12 &&
       shotRun.sim.stop.y < shotNone.sim.stop.y - 3 &&
-      shotRun.sim.stop.x < shotC1.x - 8 &&
+      shotRun.sim.stop.x > shotC1.x - 8 &&
       shotBank && Math.abs(shotBank.angles[0].reflection -
         shotC1.reflection) < 6 &&
       shotBank.angles[0].spinDelta * shotC1.delta > 0){
