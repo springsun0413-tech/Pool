@@ -4,7 +4,6 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
-
 <title>母球路線蓋估研究</title>
 <script id="hatch-space-target">
   (() => {
@@ -315,6 +314,7 @@
   .badge-close:hover,.badge-close:focus-visible{opacity:1;background:rgba(0,0,0,.14)}
   .physics-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px 14px}
   .phys-control{min-width:0}
+  .phys-control.wide{grid-column:1/-1}
   .phys-label{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;align-items:baseline;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:4px;min-width:0}
   .phys-label label,.phys-label>span{min-width:0;overflow-wrap:break-word}
   /* 長數值（如「30%（慢速 100% · 4 m/s 約 24%）」）必須在欄內換行，
@@ -566,6 +566,18 @@
           <section class="settings-group" aria-label="物理設定">
             <h3 class="settings-title">物理設定</h3>
             <div class="physics-grid">
+              <div class="phys-control wide">
+                <div class="phys-label"><label for="tableBrandSelect">球桌品牌</label><output id="tableBrandVal"></output></div>
+                <select id="tableBrandSelect" aria-label="球桌品牌，選品牌自動套用顆星彈性、顆星布摩擦、布面滾動摩擦與反彈縮減的估計值，手動改參數自動切回自訂">
+                  <option value="custom">自訂／目前校準（不改現值）</option>
+                  <option value="diamond">Diamond Pro-Am（Artemis K55 較硬彈 · Simonis 快布）</option>
+                  <option value="brunswick">Brunswick Gold Crown（K55 · 反彈較長）</option>
+                  <option value="predator">Predator Apex（K55 Pro Speed · 快布）</option>
+                  <option value="rasson">Rasson Victory（Artemis K55 · Simonis 布）</option>
+                  <option value="olhausen">Olhausen（Accu-Fast K66 較軟）</option>
+                  <option value="hall">一般球館桌（膠條老化 · 布較慢）</option>
+                </select>
+              </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="ballBrandSelect">球品牌</label><output id="ballBrandVal"></output></div>
                 <select id="ballBrandSelect" aria-label="球品牌，依球徑與球重重算三角框假想球補償與能量">
@@ -848,7 +860,7 @@
 /* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
    格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
    同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 11:24";
+var APP_VERSION = "v2027.01.02 11:32";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -907,6 +919,22 @@ var BALL_BRANDS = {
   dynaspheres:{label:"Dynaspheres", diameterMm:57.2, weightG:169},
   aramith:{label:"Aramith", diameterMm:57.2, weightG:170},
   cyclop:{label:"Cyclop", diameterMm:57.2, weightG:169}
+};
+/* 球桌品牌預設（物理設定「球桌參數」最上方）：各廠不公布 e/μ/a，
+   依公開膠條規格（Diamond/Brunswick/Predator/Rasson 為 K55 系統、
+   Olhausen Accu-Fast 為 K66）與布種快慢，給合理估計小幅差異：
+   e 顆星彈性、mu 顆星布摩擦、cloth 布面滾動摩擦 a、
+   shrink 反彈縮減（3 m/s 基準；Diamond 邊較短、縮減略大，
+   Brunswick/Olhausen 反彈較長、縮減略小）。估計值，須實桌校準。
+   選品牌自動套用四參數；手動改任一參數自動切回「自訂」；
+   選自訂不改現值。選擇與參數一起記在裝置。 */
+var TABLE_BRANDS = {
+  diamond:  {label:"Diamond Pro-Am",      restitution:0.84, friction:0.18, clothDecel:0.12, speedShrink:0.36},
+  brunswick:{label:"Brunswick Gold Crown",restitution:0.82, friction:0.19, clothDecel:0.13, speedShrink:0.30},
+  predator: {label:"Predator Apex",       restitution:0.84, friction:0.18, clothDecel:0.12, speedShrink:0.34},
+  rasson:   {label:"Rasson Victory",      restitution:0.83, friction:0.18, clothDecel:0.13, speedShrink:0.33},
+  olhausen: {label:"Olhausen",            restitution:0.78, friction:0.22, clothDecel:0.15, speedShrink:0.30},
+  hall:     {label:"一般球館桌",           restitution:0.74, friction:0.24, clothDecel:0.20, speedShrink:0.30}
 };
 var BALL = {brand:"Dynaspheres", diameterMm:57.2, massKg:0.169};
 var TABLE_W = 100, TABLE_H = 50;
@@ -1016,7 +1044,8 @@ var DEFAULTS = {
   clothDecel:CLOTH_DECEL, ballRestitution:BALL_E, cutLimitMinDeg:DEFAULT_CUT_LIMIT_DEG,
   followFullDeg:DEFAULT_FOLLOW_FULL_DEG,
   followZeroDeg:DEFAULT_FOLLOW_ZERO_DEG,
-  ballBrand:"dynaspheres", customBallDiameterMm:57.2, customBallWeightG:169
+  ballBrand:"dynaspheres", customBallDiameterMm:57.2, customBallWeightG:169,
+  tableBrand:"custom"
 };
 var state = {
   mode:DEFAULTS.mode,
@@ -1053,6 +1082,7 @@ var state = {
   followFullDeg:DEFAULTS.followFullDeg,
   followZeroDeg:DEFAULTS.followZeroDeg,
   ballBrand:DEFAULTS.ballBrand,
+  tableBrand:DEFAULTS.tableBrand,
   customBallDiameterMm:DEFAULTS.customBallDiameterMm,
   customBallWeightG:DEFAULTS.customBallWeightG,
   orient:"landscape", selectedSeqKey:null, selectedRouteId:null, activeBall:"object",
@@ -1244,6 +1274,8 @@ function loadEnvSettings(){
     if (env.ballState === "stun" || env.ballState === "roll") state.ballState = env.ballState;
     if (BALL_BRANDS[env.ballBrand] || env.ballBrand === "custom")
       state.ballBrand = env.ballBrand;
+    if (TABLE_BRANDS[env.tableBrand] || env.tableBrand === "custom")
+      state.tableBrand = env.tableBrand;
     var cd = num(env.customBallDiameterMm, 50, 62);
     if (cd !== null) state.customBallDiameterMm = cd;
     var cw = num(env.customBallWeightG, 140, 200);
@@ -1267,6 +1299,7 @@ function saveEnvSettings(){
       spinTransferBase: spinTransferBaseValue(),
       cushionSpinCap: cushionSpinCapValue(),
       ballBrand: state.ballBrand,
+      tableBrand: state.tableBrand,
       customBallDiameterMm: state.customBallDiameterMm,
       customBallWeightG: state.customBallWeightG,
       lockMirror: state.lockMirror,
@@ -5991,6 +6024,9 @@ function renderControls(){
   $("rangeY").value = activePos.y;
 
   renderStrike();
+  $("tableBrandSelect").value = state.tableBrand;
+  $("tableBrandVal").textContent = state.tableBrand === "custom"
+    ? "目前校準值" : "估計值 · 需實桌校準";
   $("ballBrandSelect").value = state.ballBrand;
   $("ballBrandVal").textContent = fmt(BALL.diameterMm,1) + "mm / " +
     Math.round(BALL.massKg*1000) + "g";
@@ -7250,7 +7286,7 @@ $("speedTrack").addEventListener("keydown", function(evt){
    只搬移既有控制項節點重新分組，參數值與計算邏輯不變 */
 var PHYS_GROUPS = [
   ["拉推桿設定", ["followFullRange","followZeroRange","stateControl"]],
-  ["球桌參數", ["ballBrandSelect","customBallControl","shrinkRange",
+  ["球桌參數", ["tableBrandSelect","ballBrandSelect","customBallControl","shrinkRange",
     "eRange","muRange","clothRange","ballEControl","cutLimitRange"]],
   ["母球旋轉", ["englishRemainRange","reverseRatioRange",
     "cushionSpinCapRange","spinTransferRange"]]
@@ -7302,6 +7338,7 @@ var SETTING_INFO = [
   ["followFullRange","phys","推/拉桿全效角度","θ 不小於此角度（預設 150°）時，推／拉桿對母球切線方向的影響全效 100%。"],
   ["followZeroRange","phys","推/拉桿零效角度","θ 不大於此角度（預設 90°）時推／拉桿零效；與全效角度之間線性遞減。"],
   ["stateControl","phys","撞邊狀態","母球撞邊時是滑動（stun）或自然滾動（roll），影響反彈角度與塞的保留；目前由打點上下位置決定。"],
+  ["tableBrandSelect","phys","球桌品牌","選品牌自動套用顆星彈性 e、顆星布摩擦 μ、布面摩擦 a 與反彈縮減。各廠不公布這些數值，是依膠條（K55／K66）與布種的估計值，需實桌校準；手動改參數會切回自訂。"],
   ["ballBrandSelect","phys","球品牌","依球徑與球重重算三角框、假想球、補償與能量。預設 Dynaspheres 57.2mm／169g。"],
   ["customBallControl","phys","自訂規格","自行輸入球徑（mm）與球重（g），品牌選「自訂」時生效，影響假想球與能量。"],
   ["shrinkRange","phys","反彈縮減（3 m/s 基準）","球速越快反彈角越縮。3 m/s 縮減此比例，4 m/s 約縮 58%，調大高速更縮角。"],
@@ -7428,6 +7465,7 @@ function settingDefs(){
     ["followZeroDeg","推/拉桿零效角度",DEFAULTS.followZeroDeg,function(v){return "θ ≤ "+v+"°";}],
     ["lockMirror","鎖定 k＝1（鏡像）",DEFAULTS.lockMirror,onOff],
     ["ballState","球狀態",DEFAULTS.ballState,function(v){return v==="roll"?"滾動 roll":"滑動 stun";}],
+    ["tableBrand","球桌品牌",DEFAULTS.tableBrand,function(v){return v==="custom"?"自訂／目前校準":(TABLE_BRANDS[v]?TABLE_BRANDS[v].label:v);}],
     ["ballBrand","球品牌",DEFAULTS.ballBrand,brand],
     ["customBallDiameterMm","自訂球徑",DEFAULTS.customBallDiameterMm,function(v){return fmt(v,1)+" mm";}],
     ["customBallWeightG","自訂球重",DEFAULTS.customBallWeightG,function(v){return Math.round(v)+" g";}],
@@ -7558,14 +7596,18 @@ $("aimModeBtn").addEventListener("click", function(){
   resetRouteFocus();
   update(false);
 });
+/* 手動改球桌四參數（e/μ/a/反彈縮減）→ 球桌品牌自動切回自訂 */
 $("eRange").addEventListener("input", function(e){
-  state.restitution = parseFloat(e.target.value); saveEnvSettings(); update(true);
+  state.restitution = parseFloat(e.target.value);
+  state.tableBrand = "custom"; saveEnvSettings(); update(true);
 });
 $("muRange").addEventListener("input", function(e){
-  state.friction = parseFloat(e.target.value); saveEnvSettings(); update(true);
+  state.friction = parseFloat(e.target.value);
+  state.tableBrand = "custom"; saveEnvSettings(); update(true);
 });
 $("clothRange").addEventListener("input", function(e){
-  state.clothDecel = parseFloat(e.target.value); saveEnvSettings(); update(true);
+  state.clothDecel = parseFloat(e.target.value);
+  state.tableBrand = "custom"; saveEnvSettings(); update(true);
 });
 $("ballERange").addEventListener("input", function(e){
   state.ballRestitution = parseFloat(e.target.value); saveEnvSettings(); update(true);
@@ -7590,6 +7632,7 @@ $("followZeroRange").addEventListener("input", function(e){
 });
 $("shrinkRange").addEventListener("input", function(e){
   state.speedShrink = parseFloat(e.target.value) / 100;
+  state.tableBrand = "custom";
   state.lockMirror = false;
   saveEnvSettings();
   update(true);
@@ -7633,6 +7676,21 @@ function onBallSpecChange(){
   saveEnvSettings();
   update(true);
 }
+/* 選球桌品牌：套用該品牌 e/μ/a/反彈縮減估計值並儲存；
+   選「自訂／目前校準」不改現值，只記選擇 */
+$("tableBrandSelect").addEventListener("change", function(e){
+  state.tableBrand = e.target.value;
+  var preset = TABLE_BRANDS[state.tableBrand];
+  if (preset){
+    state.restitution = preset.restitution;
+    state.friction = preset.friction;
+    state.clothDecel = preset.clothDecel;
+    state.speedShrink = preset.speedShrink;
+    state.lockMirror = false;
+  }
+  saveEnvSettings();
+  update(true);
+});
 $("ballBrandSelect").addEventListener("change", function(e){
   state.ballBrand = e.target.value;
   onBallSpecChange();
