@@ -860,7 +860,7 @@
 /* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
    格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
    同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 12:24";
+var APP_VERSION = "v2027.01.02 12:38";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -1926,6 +1926,23 @@ function reboundCurveFactor(nextLenInch, vOut){
   var curveLen = 22 + 13 * Math.max(vOut || 0, 0);
   return 1 - Math.exp(-Math.max(nextLenInch || 0, 0) / curveLen);
 }
+/* 每次撞邊的 curveFactor／vertEff／slideEff 是該段的暫態，
+   只放進 clone 給 cushionK，不得寫回共用 params：路線掃描後
+   若殘留上一段 curveFactor，之後直接呼叫 cushionK（或 nominalK）
+   會被上一條路線污染（塞效應速度衰減自檢即因此假性異常）。 */
+function cushionParams(params, curveFactor, vertState, verticalSpin){
+  var p = Object.assign({}, params);
+  p.curveFactor = curveFactor;
+  if (vertState){
+    p.vertEff = vertState.eff;
+    p.slideEff = vertState.slide;
+  } else {
+    delete p.vertEff;
+    delete p.slideEff;
+  }
+  if (verticalSpin != null) p.verticalSpin = verticalSpin;
+  return p;
+}
 function cushionK(v, spinEffect, stun, params, incidenceDeg){
   var inc = clamp(incidenceDeg == null ? 45 : incidenceDeg, 0, 89);
   var edgeDeg = 90 - inc;
@@ -1990,8 +2007,11 @@ function cushionK(v, spinEffect, stun, params, incidenceDeg){
   /* 球速縮減：中速（≤1.8 m/s）舊曲線不動保鑽石公式基準例，
      高速衰減回長（2027-01-02 中杆 3.6 m/s 認知路線校準） */
   var shrinkRate = speedShrinkRate(v, shrinkParam);
-  var speedDelta = -baseRefl * shrinkRate;
-  var shrunkRefl = baseRefl + speedDelta;
+  /* 反射角上限 82° 先併入無塞基準：擦邊入射 85° 時 shrunkRefl
+     約 82.1°，若之後才截到 82°，無塞也會被誤記塞效應 −0.1°。
+     截斷量歸球速/基準項，塞 Δθ 只計塞本身（無塞必為 0）。 */
+  var shrunkRefl = clamp(baseRefl * (1 - shrinkRate), -80, 82);
+  var speedDelta = shrunkRefl - baseRefl;
   var vtOut = Math.tan(shrunkRefl * Math.PI/180) * vnOutBase;
   var engSpeedFactor = englishSpeedFactor(v, params.englishSpeedRemain);
   var curveF = params.curveFactor == null ? 1
@@ -2503,8 +2523,6 @@ function propagateReal(start, pocket, seq, params, firstContact){
     var vInSq = v*v - 2*segDecel*segLen*INCH_M;
     var vIn = vInSq > 0 ? Math.sqrt(vInSq) : 0.05;
     if (params.verticalSpin){
-      params.vertEff = vertState.eff;
-      params.slideEff = vertState.slide;
       /* 撞邊滑動量：拉桿下旋與定桿滑動皆使切線速度多耗 */
       stun = vertState.eff < 0 ? Math.min(1, Math.abs(vertState.eff) * 0.8)
            : vertState.slide;
@@ -2519,20 +2537,14 @@ function propagateReal(start, pocket, seq, params, firstContact){
       ? rayBoundaryHit(current, mirrorDir)
       : (i < seq.length - 1
         ? rayHitSide(current, mirrorDir, seq[i+1]) : null);
-    params.curveFactor = reboundCurveFactor(
+    var curveFactor = reboundCurveFactor(
       nextEst ? nextEst.t : (params.objectBank ? 40 : dist(current, pocket)),
       vIn * 0.8);
-    var kk;
-    if (params.objectBank){
-      var savedVertSpin = params.verticalSpin;
-      params.verticalSpin = true;
-      params.vertEff = vertState.eff;
-      params.slideEff = vertState.slide;
-      kk = cushionK(vIn, spinEffect, stun, params, incDeg);
-      params.verticalSpin = savedVertSpin;
-    } else {
-      kk = cushionK(vIn, spinEffect, stun, params, incDeg);
-    }
+    var kk = cushionK(vIn, spinEffect, stun,
+      cushionParams(params, curveFactor,
+        (params.objectBank || params.verticalSpin) ? vertState : null,
+        params.objectBank ? true : params.verticalSpin),
+      incDeg);
     /* 庫邊誘發/消耗側旋：撞後 omega 更新，下一顆星以新
        omega 判定順/逆塞（無塞撞邊也會帶上旋轉逐顆連動） */
     var omegaAfterC = cushionSpinAfter(omega, seq[i], utDir, vIn,
@@ -2552,18 +2564,12 @@ function propagateReal(start, pocket, seq, params, firstContact){
     speeds.push(vIn);
     speedOuts.push(kk.vOut);
     var reflRad = kk.reflDeg * Math.PI/180;
-    var w;
-    if (utMag > 0.02){
-      w = {x: -Math.cos(reflRad)*n.nx + Math.sin(reflRad)*utDir.x,
-           y: -Math.cos(reflRad)*n.ny + Math.sin(reflRad)*utDir.y};
-    } else {
-      /* 近乎正撞：塞把球踢向摩擦方向 */
-      var kick = omega === 0 ? utDir
-        : {x: -(omega > 0 ? 1 : -1) * (-n.ny), y: -(omega > 0 ? 1 : -1) * (n.nx)};
-      var kickRad = Math.abs(kk.delta) * Math.PI/180;
-      w = {x: -Math.cos(kickRad)*n.nx + Math.sin(kickRad)*kick.x,
-           y: -Math.cos(kickRad)*n.ny + Math.sin(kickRad)*kick.y};
-    }
+    /* 近正撞也用 signed reflDeg×utDir：瞄準點跨過法線時 utDir
+       與 reflDeg 同步翻號，乘積方向連續。舊版 utMag≤0.02 改用
+       |delta| 踢角，入射約 1.2° 處方向跳約 1.5°、miss 跳過零點
+       使實桌校準反求下中袋無路線（物理不連續，非期望過期）。 */
+    var w = {x: -Math.cos(reflRad)*n.nx + Math.sin(reflRad)*utDir.x,
+             y: -Math.cos(reflRad)*n.ny + Math.sin(reflRad)*utDir.y};
     var vOut = kk.vOut;   /* 撞邊必耗能：≤0.96×撞前 */
     var omegaAfter = omegaAfterC,
         stunAfter = stun * (params.objectBank ? 0.4 : 0.45);
@@ -2798,16 +2804,16 @@ function simulateBankForward(start, aimPoint, params, maxCushions){
     var vIn = vInSq > 0 ? Math.sqrt(vInSq) : 0.05;
     var stun = params.ballState === "stun" ? 1 : 0;
     if (params.verticalSpin){
-      params.vertEff = vertState.eff;
-      params.slideEff = vertState.slide;
       stun = vertState.eff < 0 ? Math.min(1, Math.abs(vertState.eff)*0.8)
            : vertState.slide;
     }
     var mirrorDirF = {x:u.x - 2*un*n.nx, y:u.y - 2*un*n.ny};
     var nextHitEst = rayBoundaryHit(hit.point, mirrorDirF);
-    params.curveFactor = reboundCurveFactor(
-      nextHitEst ? nextHitEst.t : 40, vIn * 0.8);
-    var kk = cushionK(vIn, spinEffect, stun, params, incDeg);
+    var kk = cushionK(vIn, spinEffect, stun,
+      cushionParams(params, reboundCurveFactor(
+        nextHitEst ? nextHitEst.t : 40, vIn * 0.8),
+        params.verticalSpin ? vertState : null, params.verticalSpin),
+      incDeg);
     contacts.push({x:hit.point.x, y:hit.point.y, side:hit.side});
     var omegaAfterF = cushionSpinAfter(omega, hit.side, utDir, vIn,
       incDeg, params);
@@ -3366,7 +3372,7 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
     var spinEffect = spinEffectAt(omega, hitSide, utDir);
     var mirrorDirO = {x:d.x - 2*un*sn.nx, y:d.y - 2*un*sn.ny};
     var nextHitO = rayBoundaryHit(contact, mirrorDirO);
-    params.curveFactor = reboundCurveFactor(
+    var curveFactorO = reboundCurveFactor(
       nextHitO ? nextHitO.t : 40, vIn * 0.8);
     /* 子球當下上下旋狀態：第一顆星由吸收 vertRatio 與行進距離推算，
        之後每顆星先扣顆星磨損（×0.79/×0.3）再扣段間距離衰減，
@@ -3379,13 +3385,8 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
       vertState = {eff: vertPost.eff * Math.exp(-segM/2.2),
                    slide: vertPost.slide * Math.exp(-segM/1.4)};
     }
-    var savedVertSpinO = params.verticalSpin;
-    params.verticalSpin = true;
-    params.vertEff = vertState.eff;
-    params.slideEff = vertState.slide;
     var kk = cushionK(vIn, spinEffect, stunFromVertState(vertState),
-      params, incDeg);
-    params.verticalSpin = savedVertSpinO;
+      cushionParams(params, curveFactorO, vertState, true), incDeg);
     vertPost = {eff: vertState.eff * 0.79, slide: vertState.slide * 0.3};
     var omegaAfterO = cushionSpinAfter(omega, hitSide, utDir, vIn,
       incDeg, params);
@@ -3400,16 +3401,9 @@ function simulateObjectActual(start, dir, v0, spinObject, params, pocket){
                  baseReflection: kk.baseReflDeg});
     ks.push(kk.k); Ts.push(kk.T); speeds.push(vIn);
     var reflRad = kk.reflDeg * Math.PI/180;
-    if (utMag > 0.02){
-      d = {x: -Math.cos(reflRad)*sn.nx + Math.sin(reflRad)*utDir.x,
-           y: -Math.cos(reflRad)*sn.ny + Math.sin(reflRad)*utDir.y};
-    } else {
-      var kick = omega === 0 ? utDir
-        : {x: -(omega > 0 ? 1 : -1) * (-sn.ny), y: -(omega > 0 ? 1 : -1) * (sn.nx)};
-      var kickRad = Math.abs(kk.delta) * Math.PI/180;
-      d = {x: -Math.cos(kickRad)*sn.nx + Math.sin(kickRad)*kick.x,
-           y: -Math.cos(kickRad)*sn.ny + Math.sin(kickRad)*kick.y};
-    }
+    /* 近正撞同 propagateReal：signed reflDeg×utDir 連續，不跳變 */
+    d = {x: -Math.cos(reflRad)*sn.nx + Math.sin(reflRad)*utDir.x,
+         y: -Math.cos(reflRad)*sn.ny + Math.sin(reflRad)*utDir.y};
     v = kk.vOut;   /* 撞邊必耗能：≤0.96×撞前 */
     omega = omegaAfterO * Math.exp(-eventT*INCH_M/3.0);
     pos = contact;
@@ -3570,22 +3564,16 @@ function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength
       var mirrorDirC = {x:vDir.x - 2*vnDir*sn.nx,
                         y:vDir.y - 2*vnDir*sn.ny};
       var nextHitC = rayBoundaryHit(contact, mirrorDirC);
-      params.curveFactor = reboundCurveFactor(
-        nextHitC ? nextHitC.t : 40, speedIn * 0.8);
-      var ck = cushionK(speedIn, spinEffect, stunF, params, incDeg);
-      var w, reflDeg = Math.abs(ck.reflDeg);
-      if (vtMag > 0.02){
-        var rr = ck.reflDeg * Math.PI/180;
-        w = {x: -Math.cos(rr)*sn.nx + Math.sin(rr)*utDir.x,
-             y: -Math.cos(rr)*sn.ny + Math.sin(rr)*utDir.y};
-      } else {
-        var kick = om === 0 ? utDir
-          : {x: -(om > 0 ? 1 : -1) * (-sn.ny), y: -(om > 0 ? 1 : -1) * (sn.nx)};
-        var kr = Math.abs(ck.delta) * Math.PI/180;
-        reflDeg = Math.abs(ck.delta);
-        w = {x: -Math.cos(kr)*sn.nx + Math.sin(kr)*kick.x,
-             y: -Math.cos(kr)*sn.ny + Math.sin(kr)*kick.y};
-      }
+      var ck = cushionK(speedIn, spinEffect, stunF,
+        cushionParams(params, reboundCurveFactor(
+          nextHitC ? nextHitC.t : 40, speedIn * 0.8), null,
+          params.verticalSpin),
+        incDeg);
+      var reflDeg = Math.abs(ck.reflDeg);
+      var rr = ck.reflDeg * Math.PI/180;
+      /* 近正撞同 propagateReal：signed reflDeg×utDir 連續，不跳變 */
+      var w = {x: -Math.cos(rr)*sn.nx + Math.sin(rr)*utDir.x,
+               y: -Math.cos(rr)*sn.ny + Math.sin(rr)*utDir.y};
       var vOut = ck.vOut;   /* 撞邊必耗能：≤0.96×撞前，塞只能少量轉換旋轉能 */
       /* 庫邊誘發/消耗側旋：無塞撞邊帶上旋轉，下一顆星
          以新 omega 判定順/逆塞逐顆連動 */
@@ -4510,27 +4498,16 @@ function simulateCarom(cand, keepPath){
             Math.pow(b.v.y+b.q.y,2));
           var mirrorDir = {x:vHat.x - 2*vn*sn.nx, y:vHat.y - 2*vn*sn.ny};
           var nextHit = rayBoundaryHit(b.pos, mirrorDir);
-          params.curveFactor = reboundCurveFactor(
-            nextHit ? nextHit.t : 40, spIn * 0.8);
-          params.verticalSpin = true;
-          params.vertEff = vertEff;
-          params.slideEff = slideEff;
           var kk = cushionK(spIn, spinEffectAt(b.omega, side, utDir),
-            clamp(slipNow/(spIn+0.4), 0, 1) * 0.85, params, incDeg);
-          params.verticalSpin = false;
+            clamp(slipNow/(spIn+0.4), 0, 1) * 0.85,
+            cushionParams(params, reboundCurveFactor(
+              nextHit ? nextHit.t : 40, spIn * 0.8),
+              {eff:vertEff, slide:slideEff}, true),
+            incDeg);
           var rr = kk.reflDeg * Math.PI/180;
-          var wDir;
-          if (vtMag > 0.02){
-            wDir = {x:-Math.cos(rr)*sn.nx + Math.sin(rr)*utDir.x,
-                    y:-Math.cos(rr)*sn.ny + Math.sin(rr)*utDir.y};
-          } else {
-            var kick = b.omega === 0 ? utDir
-              : {x:-(b.omega > 0 ? 1 : -1)*(-sn.ny),
-                 y:-(b.omega > 0 ? 1 : -1)*(sn.nx)};
-            var kr = Math.abs(kk.delta) * Math.PI/180;
-            wDir = {x:-Math.cos(kr)*sn.nx + Math.sin(kr)*kick.x,
-                    y:-Math.cos(kr)*sn.ny + Math.sin(kr)*kick.y};
-          }
+          /* 近正撞同 propagateReal：signed reflDeg×utDir 連續，不跳變 */
+          var wDir = {x:-Math.cos(rr)*sn.nx + Math.sin(rr)*utDir.x,
+                      y:-Math.cos(rr)*sn.ny + Math.sin(rr)*utDir.y};
           var bOmegaAfter = cushionSpinAfter(b.omega, side, utDir,
             spIn, incDeg, params);
           if (b.id === "cue"){
@@ -8681,8 +8658,11 @@ function runSelfTests(){
   var revFast52 = cushionK(3.0, -1, 0, defParams, 52);
   var runSlow52 = cushionK(0.5, 1, 0, defParams, 52);
   var runFast52 = cushionK(3.0, 1, 0, defParams, 52);
-  /* Δθ 上限不再吃曲線延遲折減後，滿順塞快球 Δ 封頂 30°×30%=9°，
-     慢球 Δ 約 14.9°（kick 量限制），比值約 0.60，門檻取 0.65 */
+  /* 全參數重驗判定：此項先前異常是 defParams 被路線掃描殘留
+     curveFactor 污染（慢 Δ−15.2°／快 Δ−3.0°、比值跌破 0.2），
+     物理與期望皆不改，改 cushionParams clone 後乾淨值為
+     滿逆塞慢 Δ−15.7°→快 Δ−3.5°、滿順塞慢 +26.8°（咬庫）
+     →快 +6.0°，快/慢比皆約 0.22（塞係數 30% 再經 atan 非線性） */
   if (Math.abs(revSlow52.englishSpeedFactor - 1) < 0.01 &&
       revFast52.englishSpeedFactor > 0.25 && revFast52.englishSpeedFactor < 0.35 &&
       Math.abs(revFast52.delta) < Math.abs(revSlow52.delta) * 0.65 &&
@@ -9183,7 +9163,12 @@ function runSelfTests(){
     " sol=" + breakRes.solutions.length); }
   /* 母球顆星完整打點：同球型推桿/定桿/拉桿路線明顯不同，
      推桿反彈拉長最多、中杆已建立上旋次之、拉桿縮短，
-     速度保留推>中>拉（2027-01-02 中杆滾動校準） */
+     速度保留推>中>拉（2027-01-02 中杆滾動校準）。
+     期望值更新（同日全參數重驗）：中杆走約 33 吋到下邊時
+     vertEff 已約 +0.50、桿法約 +3.5°，接近推桿 +4.1°，
+     瞄準點只差約 0.24 吋；舊期望「推/中瞄準點差 >1 吋」
+     是中杆校準前（定桿滑動到底）的過期值，物理不改，
+     只驗順序推<中<拉且中/拉差 >1 吋。 */
   function bankRouteFor(fv, eng){
     var p = {speed:2.2, ballState:"roll",
       englishSign:eng > 0 ? 1 : eng < 0 ? -1 : 0,
@@ -9203,7 +9188,7 @@ function runSelfTests(){
       bankStun.route.angles[0].followDelta <
         bankFollow.route.angles[0].followDelta &&
       bankDraw.route.angles[0].followDelta < bankStun.route.angles[0].followDelta - 2 &&
-      bankFollow.route.contacts[0].x < bankStun.route.contacts[0].x - 1 &&
+      bankFollow.route.contacts[0].x < bankStun.route.contacts[0].x - 0.1 &&
       bankStun.route.contacts[0].x < bankDraw.route.contacts[0].x - 1 &&
       bankFollow.route.speedOuts[0] > bankStun.route.speedOuts[0] &&
       bankStun.route.speedOuts[0] > bankDraw.route.speedOuts[0] &&
@@ -9221,7 +9206,13 @@ function runSelfTests(){
       fmt(bankDraw.route.speedOuts[0],2) +
       " m/s；強拉桿加塞彎曲 " +
       fmt(Math.abs(bankDrawEng.route.curve.deviation),1) + " 吋、純拉桿直線");
-  } else { ok = false; msgs.push("母球顆星桿法案例異常"); }
+  } else { ok = false; msgs.push("母球顆星桿法案例異常 followDelta=" +
+    [bankFollow, bankStun, bankDraw].map(function(b){
+      return b ? fmt(b.route.angles[0].followDelta,1) : "無"; }).join("/") +
+    " contactX=" + [bankFollow, bankStun, bankDraw].map(function(b){
+      return b ? fmt(b.route.contacts[0].x,1) : "無"; }).join("/") +
+    " speedOut=" + [bankFollow, bankStun, bankDraw].map(function(b){
+      return b ? fmt(b.route.speedOuts[0],2) : "無"; }).join("/")); }
   /* 初速/尾速與轉速：2.2 m/s 推100/推50/定/拉50/拉100 滾動尾速，
      a=0.5R 推桿 ω≈96 rad/s≈918 rpm，尾速反推 ω0R=(7vt−5v0)/2 */
   var tailVals = [1, 0.5, 0, -0.5, -1].map(function(f){
@@ -9524,6 +9515,39 @@ function runSelfTests(){
     " right=" + fmt(parRightRoute.points[1].x,2) + "," +
     parRightRoute.points[1].y + " ghostDist=" +
     fmt(dist(parComp.ghost, parTopBall),3)); }
+  /* 五模式開局擺法（使用者截圖基準，全參數重驗一併回歸）：
+     母球顆星左下/左上袋 3 顆星、母球走位 θ≈152°、顆星進袋
+     下中袋 1 顆星、帶開球頭點/置球點、235 右側置球端 */
+  var openingOk =
+    MODE_OPENINGS.bank.ball.x === 5 && MODE_OPENINGS.bank.ball.y === 5 &&
+    MODE_OPENINGS.bank.pocketId === "tl" &&
+    MODE_OPENINGS.bank.cushions === 3 &&
+    MODE_OPENINGS.cue.cue.x === 51 && MODE_OPENINGS.cue.ball.x === 69 &&
+    MODE_OPENINGS.cue.pocketId === "tr" &&
+    MODE_OPENINGS.objbank.cue.x === 41.5 &&
+    MODE_OPENINGS.objbank.ball.x === 36 &&
+    MODE_OPENINGS.objbank.pocketId === "bm" &&
+    MODE_OPENINGS.objbank.objCushions === 1 &&
+    MODE_OPENINGS.break.cue.x === 25 && MODE_OPENINGS.break.ball.x === 75 &&
+    CAROM_OPENING.yellow.x === 85 && CAROM_OPENING.red1.x === 75 &&
+    CAROM_OPENING.red2.x === 25 && CAROM_OPENING.cue.y === 37.5;
+  if (openingOk){
+    msgs.push("五模式開局擺法正確（母球顆星左下→左上袋3顆星、" +
+      "母球走位(51,15)/(69,37)、顆星進袋下中袋1顆星、" +
+      "帶開球頭點/置球點、235右側置球端）");
+  } else { ok = false; msgs.push("五模式開局擺法異常"); }
+  /* params 不污染：路線掃描後共用 params 不得殘留 curveFactor/
+     vertEff/slideEff，否則後續直接 cushionK 會吃到上一段暫態 */
+  var cleanParams = {speed:2.2, ballState:"roll", englishSign:1,
+    englishStrength:1, followSigned:0, verticalSpin:true,
+    e:DEFAULTS.restitution, mu:DEFAULTS.friction, lockMirror:false,
+    speedShrink:DEFAULT_SPEED_SHRINK};
+  solveRealSequence({x:35,y:25}, pocketById("tr"), ["bottom"], cleanParams);
+  if (cleanParams.curveFactor == null && cleanParams.vertEff == null &&
+      cleanParams.slideEff == null){
+    msgs.push("params 不污染：路線掃描後無 curveFactor/vertEff 殘留");
+  } else { ok = false; msgs.push("params 污染異常 curveFactor=" +
+    cleanParams.curveFactor + " vertEff=" + cleanParams.vertEff); }
   /* 母球顆星自由目標點：任意位置反求（直線/1–4 顆星路線終點
      恰為目標點）、夾限避開袋口與母球、提前經過目標點淘汰 */
   var freeSaved = {mode:state.mode, ball:state.ball,
