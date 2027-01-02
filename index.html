@@ -644,7 +644,7 @@
               </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="pocketSizeRange">袋口大小（球徑倍率）</label><output id="pocketSizeVal"></output></div>
-                <input type="range" id="pocketSizeRange" min="1.6" max="2" step="0.01" aria-label="袋口大小，角袋開口為球直徑的倍率，預設一點八倍，可調一點六到二點零倍，中袋再寬約零點五吋，繪製與進袋判定同步">
+                <input type="range" id="pocketSizeRange" min="1.6" max="2" step="0.01" aria-label="袋口大小，角袋開口為球直徑的倍率，預設一點八倍，可調一點六到二點零倍，世界撞球總會角袋約二點零倍，中袋比角袋寬十二點七毫米，繪製與進袋判定同步">
               </div>
               <div class="phys-control">
                 <div class="phys-label"><label for="followFullRange">推/拉桿全效角度</label><output id="followFullVal"></output></div>
@@ -864,7 +864,7 @@
 /* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
    格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
    同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 12:59";
+var APP_VERSION = "v2027.01.02 13:03";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -1011,12 +1011,13 @@ var CUT_LIMIT_MAX_DEG = 95;
 var CUT_WARN_MARGIN_DEG = 7; /* 接近下限警告：夾角在設定值起 7° 內 */
 var DEFAULT_POCKET_RATIO = 1.8; /* 袋口大小：角袋開口＝倍率×球直徑，
                                    預設 1.8 倍（球桌參數可調 1.6–2.0）；
-                                   中袋開口再寬約 0.5 吋（倍率 +0.22）。
+                                   WPA 角袋 114.3–117.5mm 約 2.0 倍球徑，
+                                   中袋 127–130mm＝角袋再寬 12.7mm。
                                    繪製幾何與進袋判定（捕捉半徑、顎部
                                    範圍、橫向容許誤差）共用此值 */
 var POCKET_RATIO_MIN = 1.6;
 var POCKET_RATIO_MAX = 2.0;
-var POCKET_SIDE_EXTRA_RATIO = 0.22; /* 中袋比角袋寬的倍率差（約 0.5 吋） */
+var POCKET_SIDE_EXTRA_IN = 12.7 / 25.4; /* 中袋比角袋寬 12.7mm（WPA，固定值不隨倍率） */
 var DEFAULT_FOLLOW_FULL_DEG = 150; /* θ ≥ 此值推/拉桿切線影響全效 100% */
 var DEFAULT_FOLLOW_ZERO_DEG = 90;  /* θ ≤ 此值推/拉桿切線影響 0 效，中間線性 */
 var SPIN_TRANSFER = 0.30;    /* 子球旋轉傳遞基準比例（物理設定可調）：
@@ -1276,9 +1277,10 @@ function cutMinDeg(){
 }
 function cutWarnDeg(){ return cutMinDeg() + CUT_WARN_MARGIN_DEG; }
 /* 袋口大小（球徑倍率，預設 1.8、可調 1.6–2.0）：角袋開口寬
-   ＝倍率×球直徑，中袋再寬約 0.5 吋。繪製（pocketGeom/庫邊段）
-   與進袋判定（捕捉半徑 pocketCapR、顎部範圍 jawDistance、
-   橫向容許誤差）一律由這裡推導，調整即同步 */
+   ＝倍率×球直徑（WPA 114.3–117.5mm 約 2.0 倍），中袋＝角袋
+   ＋12.7mm（WPA 127–130mm）。繪製（pocketGeom/庫邊段）與進袋
+   判定（捕捉半徑 pocketCapR、顎部範圍 jawDistance、橫向容許
+   誤差）一律由這裡推導，調整即同步 */
 function pocketRatioValue(){
   var v = Number(state.pocketRatio);
   if (!isFinite(v)) v = DEFAULT_POCKET_RATIO;
@@ -1287,9 +1289,8 @@ function pocketRatioValue(){
 function pocketMouth(pk){
   if (!pk || pk.free || (pk.type !== "corner" && pk.type !== "side"))
     return pk && isFinite(pk.mouth) ? pk.mouth : 5;
-  var ratio = pocketRatioValue() +
-    (pk.type === "side" ? POCKET_SIDE_EXTRA_RATIO : 0);
-  return ratio * 2 * BALL_R;
+  var cornerMouth = pocketRatioValue() * 2 * BALL_R;
+  return pk.type === "side" ? cornerMouth + POCKET_SIDE_EXTRA_IN : cornerMouth;
 }
 /* 進袋捕捉半徑：約開口半寬內縮 .12 吋（舊固定值角袋 2.15／
    中袋 2.35 即開口 4.5/5 吋時的此公式） */
@@ -5016,50 +5017,55 @@ function buildTableSVG(prefix, orient, interactive){
     s += circleMath(p[0],p[1],.42,'fill="#ffffff" fill-opacity=".5"');
   });
 
-  /* 袋口（真實美式桌庫邊切口）：袋口是庫邊在袋口處切開的開口，
-     不是貼在木框上的黑圓。顎面角度依 WPA：角袋顎面與庫邊鼻線
-     夾約 142°、中袋約 104°，兩側顎面自顎尖向外張開（外擴，
-     不內縮成尖角），開口朝向檯面對角（角袋）／垂直檯邊（中袋）。
-     袋腔形狀＝兩段顎面直線＋背面圓弧（弧面切線沿顎面方向，
-     銜接自然不斜切）；皮革邊緣包覆背面弧外圈，袋內深黑漸層
-     （多層縮放）。繪製順序：皮革（庫邊下層）→庫邊（顎尖倒圓）
-     →袋腔（邊界即顎面，不被庫邊蓋出尖角）→路線→球（最上層
-     完整坐在布面上，不被庫邊/袋口切掉）。 */
+  /* 袋口（真實美式桌庫邊切口，如實桌照片）：庫邊膠條在袋口處
+     拐進袋內成顎面，袋腔圓形外露在庫邊/木框上，不是貼在木框
+     上的黑圓。顎面切角依 WPA：角袋 142° 顎面外擴、中袋 104°
+     袋壁與垂直成 14° 向內收窄（喉部比開口窄，擦顎易彈出）；
+     袋檐（布面伸進袋口的檯面）中袋淺（WPA 0–9.5mm，取
+     7.6mm）、角袋深（約 1 吋）。袋腔形狀＝兩段顎面直線＋背面
+     圓弧，皮革邊緣包覆圓弧外圈，袋內深黑漸層（多層縮放）。
+     繪製順序：皮革（庫邊下層）→庫邊（顎尖倒圓）→袋腔＋袋檐
+     →路線→球（最上層完整坐在布面上，不被庫邊/袋口切掉）。 */
   function pocketGeom(pk){
     var corner = pk.type === "corner";
     /* 基準袋（左上角袋／上中袋）的顎尖 T、顎面方向 d、顎面與
-       庫邊背面交點 B、開口中點 M；其餘袋以鏡射得到。開口寬依
-       袋口大小設定（pocketMouth，預設角袋 1.8 倍球徑）。
-       角袋：顎尖在兩邊鼻線上距角 開口/√2，顎面方向與鼻線夾
-       142°（上顎面方向角 142°、左顎面 128°，即自袋口對角軸
-       向外張開 7°）；顎面延伸 2.5 吋深至庫邊背面，背面交點
-       沿鼻線方向再外移 3.198 吋。
-       中袋：顎尖在長邊鼻線 50±開口/2，顎面與鼻線夾 104°
-       （方向角 104°/76°，自垂直軸向外張開 14°），背面交點
-       向外移 0.624 吋。 */
+       庫邊背面交點 B、開口中點 M、袋腔圓弧控制方向 cd、袋檐
+       深度 shelf；其餘袋以鏡射得到。開口寬依袋口大小設定
+       （pocketMouth：角袋預設 1.8 倍球徑、中袋＝角袋＋12.7mm）。
+       角袋：顎尖在兩邊鼻線上距角 開口/√2，顎面切角 142°
+       （上顎面方向角 142°、左顎面 128°，自袋口對角軸向外
+       張開 7° 外擴）；顎面延伸至庫邊背面，背面交點沿鼻線
+       方向再外移 3.198 吋，袋檐深約 1 吋。
+       中袋：顎尖在長邊鼻線 50±開口/2，切角 104°，袋壁與
+       垂直成 14° 向內收窄（方向角 76°/104°，背面交點向
+       中心內移 0.624 吋，喉部比開口窄 1.248 吋）；袋檐淺
+       0.30 吋（7.6mm，WPA 0–9.5mm 內）。袋腔圓弧控制點
+       向外張（cd），使收窄喉部後方仍是圓形外露袋腔。 */
     var mouth = pocketMouth(pk), mh = mouth/2;
     var ct = mouth * Math.SQRT1_2; /* 角袋顎尖距角（沿鼻線） */
     var base = corner ? {
       M:[ct/2, 50-ct/2],
       T:[[ct,50],[0,50-ct]],
       d:[[-0.788,0.616],[-0.616,0.788]],
+      cd:[[-0.788,0.616],[-0.616,0.788]],
       B:[[ct-3.198,52.5],[-2.5,50-ct+3.198]],
-      bulge:1.15
+      bulge:1.35, shelf:1.0
     } : {
       M:[50,50],
       T:[[50-mh,50],[50+mh,50]],
-      d:[[-0.242,0.970],[0.242,0.970]],
-      B:[[50-mh-0.624,52.5],[50+mh+0.624,52.5]],
-      bulge:0.85
+      d:[[0.242,0.970],[-0.242,0.970]],
+      cd:[[-0.62,0.78],[0.62,0.78]],
+      B:[[50-mh+0.624,52.5],[50+mh-0.624,52.5]],
+      bulge:1.55, shelf:0.30
     };
     var mx = (pk.id === "tr" || pk.id === "br") ? -1 : 1;
     var my = (pk.id === "bl" || pk.id === "br" || pk.id === "bm") ? -1 : 1;
     function xf(p){ return [mx < 0 ? 100-p[0] : p[0], my < 0 ? 50-p[1] : p[1]]; }
     function xd(v){ return [mx*v[0], my*v[1]]; }
-    var T = base.T.map(xf), B = base.B.map(xf), d = base.d.map(xd);
-    return {a:{x:pk.ax, y:pk.ay}, M:xf(base.M), T:T, B:B,
-      C:[ [B[0][0]+d[0][0]*base.bulge, B[0][1]+d[0][1]*base.bulge],
-          [B[1][0]+d[1][0]*base.bulge, B[1][1]+d[1][1]*base.bulge] ]};
+    var T = base.T.map(xf), B = base.B.map(xf), d = base.d.map(xd), cd = base.cd.map(xd);
+    return {a:{x:pk.ax, y:pk.ay}, M:xf(base.M), T:T, B:B, d:d, shelf:base.shelf,
+      C:[ [B[0][0]+cd[0][0]*base.bulge, B[0][1]+cd[0][1]*base.bulge],
+          [B[1][0]+cd[1][0]*base.bulge, B[1][1]+cd[1][1]*base.bulge] ]};
   }
   /* 袋腔路徑：顎尖→顎面→背面弧（三次貝茲，控制點沿顎面方向
      使弧面與顎面相切銜接）→另一顎面→顎尖；scale 以開口中點
@@ -5080,9 +5086,9 @@ function buildTableSVG(prefix, orient, interactive){
     s += '<path d="'+pocketD(g,1.06,.02,true)+'" fill="#33200f"/>';
   });
 
-  /* 庫邊六段：鼻線端點即顎尖，顎面自顎尖依 WPA 角度外擴至
-     庫邊背面（背面交點同 pocketGeom 的 B）；顎尖倒圓 r=.28，
-     不突出尖角。段定義 [鼻A, 鼻B, 背B, 背A] */
+  /* 庫邊六段：鼻線端點即顎尖，膠條自顎尖拐進袋口成顎面
+     （角袋 142° 外擴、中袋 104° 內收，背面交點同 pocketGeom
+     的 B）；顎尖倒圓 r=.28，不突出尖角。段定義 [鼻A, 鼻B, 背B, 背A] */
   var cushionFill = 'fill="#0a4a32" stroke="#062e1f" stroke-width=".28" stroke-linejoin="round"';
   function cushionPath(nA, nB, bB, bA){
     var r = .28;
@@ -5100,10 +5106,10 @@ function buildTableSVG(prefix, orient, interactive){
   }
   var ctip = pocketMouth(POCKETS[0]) * Math.SQRT1_2;
   var mhs = pocketMouth(POCKETS[1]) / 2;
-  [[[ctip,50],[50-mhs,50],[50-mhs-0.624,52.5],[ctip-3.198,52.5]],
-   [[50+mhs,50],[100-ctip,50],[100-ctip+3.198,52.5],[50+mhs+0.624,52.5]],
-   [[ctip,0],[50-mhs,0],[50-mhs-0.624,-2.5],[ctip-3.198,-2.5]],
-   [[50+mhs,0],[100-ctip,0],[100-ctip+3.198,-2.5],[50+mhs+0.624,-2.5]],
+  [[[ctip,50],[50-mhs,50],[50-mhs+0.624,52.5],[ctip-3.198,52.5]],
+   [[50+mhs,50],[100-ctip,50],[100-ctip+3.198,52.5],[50+mhs-0.624,52.5]],
+   [[ctip,0],[50-mhs,0],[50-mhs+0.624,-2.5],[ctip-3.198,-2.5]],
+   [[50+mhs,0],[100-ctip,0],[100-ctip+3.198,-2.5],[50+mhs-0.624,-2.5]],
    [[0,ctip],[0,50-ctip],[-2.5,50-ctip+3.198],[-2.5,ctip-3.198]],
    [[100,ctip],[100,50-ctip],[102.5,50-ctip+3.198],[102.5,ctip-3.198]]
   ].forEach(function(seg){
@@ -5117,7 +5123,9 @@ function buildTableSVG(prefix, orient, interactive){
     s += lineMath(n[0],n[1],n[2],n[3],'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3" stroke-linecap="round"');
   });
 
-  /* 袋腔（庫邊上層，邊界即顎面直線）：袋腔壁→深黑袋底漸層 */
+  /* 袋腔（庫邊上層，邊界即顎面直線）：圓形袋腔外露→深黑袋底
+     漸層→袋檐布面（開口內側的檯面，中袋淺、角袋深，檐緣
+     之後球才懸空落下） */
   POCKETS.forEach(function(pk){
     var g = pocketGeom(pk);
     s += '<path d="'+pocketD(g,1,0,true)+'" fill="#170d05"/>';
@@ -5126,6 +5134,16 @@ function buildTableSVG(prefix, orient, interactive){
     /* 顎面＋袋腔內緣細亮邊：顎面受光、弧面做出深度 */
     s += '<path d="'+pocketD(g,.985,0,false)+'" fill="none" stroke="#3fae7c" stroke-opacity=".35" stroke-width=".22"/>';
     s += '<path d="'+pocketD(g,.94,.04,false)+'" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width=".3"/>';
+    /* 袋檐：顎尖沿顎面方向伸入 shelf 深的布面，檐緣加暗影線 */
+    var sh = g.T.map(function(t, i){
+      var dd = g.d[i], k = g.shelf / Math.max(dd[0]*g.a.x + dd[1]*g.a.y, .5);
+      return [t[0] + dd[0]*k, t[1] + dd[1]*k];
+    });
+    s += '<polygon points="'+P(g.T[0][0],g.T[0][1])+' '+P(sh[0][0],sh[0][1])+' '+
+      P(sh[1][0],sh[1][1])+' '+P(g.T[1][0],g.T[1][1])+
+      '" fill="#0e6242" fill-opacity=".92"/>';
+    s += lineMath(sh[0][0],sh[0][1],sh[1][0],sh[1][1],
+      'stroke="#04150d" stroke-opacity=".8" stroke-width=".34" stroke-linecap="round"');
   });
 
   var diamonds = [];
@@ -6527,7 +6545,8 @@ function renderControls(){
   $("cutLimitVal").textContent = "≥ " + cutMinDeg() + "°";
   $("pocketSizeRange").value = pocketRatioValue();
   $("pocketSizeVal").textContent = fmt(pocketRatioValue(),2) + " 倍 · 角袋 " +
-    fmt(pocketMouth(POCKETS[0]),2) + " 吋";
+    fmt(pocketMouth(POCKETS[0]) * 25.4,0) + "mm · 中袋 " +
+    fmt(pocketMouth(POCKETS[1]) * 25.4,0) + "mm";
   $("followFullRange").value = followFullDeg();
   $("followFullVal").textContent = "θ ≥ " + followFullDeg() + "° · 100%";
   $("followZeroRange").value = followZeroDeg();
@@ -7812,7 +7831,7 @@ var SETTING_INFO = [
   ["clothRange","phys","布面滾動摩擦 a","球在檯面滾動的減速度，調大停得越快，影響停點與動能是否足夠。預設 0.15 m/s²。"],
   ["ballERange","phys","母子球碰撞 e","母子球碰撞恢復係數，越高子球得到的速度越多。預設 0.95。"],
   ["cutLimitRange","phys","極限進球角度（最小夾角）","母球—子球—袋口夾角 θ 的最小值，預設 92°；小於此值判定無法直接進球，顆星進袋不受限。"],
-  ["pocketSizeRange","phys","袋口大小（球徑倍率）","角袋開口寬為球直徑的倍率，預設 1.8 倍、可調 1.6–2.0 倍，中袋再寬約 0.5 吋。調大袋口畫面變寬、進袋判定也變寬容；調小則更嚴格。"],
+  ["pocketSizeRange","phys","袋口大小（球徑倍率）","角袋開口為球徑倍率，預設1.8、可調1.6–2.0；WPA角袋114–118mm約2.0倍，中袋再寬12.7mm、切角104°內收、袋檐淺。調大進袋判定變寬容。"],
   ["mirrorLockToggle","toggle","鎖定 k＝1（鏡像）","強制反彈角＝入射角的等角鏡像路線，忽略球速、塞與摩擦，方便對照理想值。"],
   ["englishRemainRange","phys","塞效應剩餘（3 m/s 基準）","球速越快塞越踢不動。慢速全效，3 m/s 只剩此比例，4 m/s 約剩 24%。"],
   ["reverseRatioRange","phys","逆塞效應（順塞比例）","逆塞改變顆星角度的幅度為順塞的此比例，預設 65%，另疊加小邊夾角衰減。"],
