@@ -643,6 +643,10 @@
                 <input type="range" id="cutLimitRange" min="90" max="95" step="1" aria-label="極限進球角度，母球子球目標袋口夾角 θ 小於此值判定無法進袋，九十到九十五度">
               </div>
               <div class="phys-control">
+                <div class="phys-label"><label for="pocketSizeRange">袋口大小（球徑倍率）</label><output id="pocketSizeVal"></output></div>
+                <input type="range" id="pocketSizeRange" min="1.6" max="2" step="0.01" aria-label="袋口大小，角袋開口為球直徑的倍率，預設一點八倍，可調一點六到二點零倍，中袋再寬約零點五吋，繪製與進袋判定同步">
+              </div>
+              <div class="phys-control">
                 <div class="phys-label"><label for="followFullRange">推/拉桿全效角度</label><output id="followFullVal"></output></div>
                 <input type="range" id="followFullRange" min="90" max="180" step="1" aria-label="推桿拉桿對母球切線角度影響的全效夾角，母球子球目標袋口夾角 θ 不小於此值全效百分之百，九十到一百八十度">
               </div>
@@ -860,7 +864,7 @@
 /* ★ 日期版本（頁面最下方小字）：每次改版都必須更新這裡，
    格式 vYYYY.MM.DD HH:MM（Asia/Taipei），例如 v2027.01.02 11:08。
    同一天多次改版就更新時間，讓使用者一眼分辨新舊版。 */
-var APP_VERSION = "v2027.01.02 12:45";
+var APP_VERSION = "v2027.01.02 12:59";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
@@ -1005,6 +1009,14 @@ var DEFAULT_CUT_LIMIT_DEG = 92; /* 極限最小夾角預設（物理設定可調
 var CUT_LIMIT_MIN_DEG = 90; /* 物理下限：夾角低於 90° 子球不可能往袋口走 */
 var CUT_LIMIT_MAX_DEG = 95;
 var CUT_WARN_MARGIN_DEG = 7; /* 接近下限警告：夾角在設定值起 7° 內 */
+var DEFAULT_POCKET_RATIO = 1.8; /* 袋口大小：角袋開口＝倍率×球直徑，
+                                   預設 1.8 倍（球桌參數可調 1.6–2.0）；
+                                   中袋開口再寬約 0.5 吋（倍率 +0.22）。
+                                   繪製幾何與進袋判定（捕捉半徑、顎部
+                                   範圍、橫向容許誤差）共用此值 */
+var POCKET_RATIO_MIN = 1.6;
+var POCKET_RATIO_MAX = 2.0;
+var POCKET_SIDE_EXTRA_RATIO = 0.22; /* 中袋比角袋寬的倍率差（約 0.5 吋） */
 var DEFAULT_FOLLOW_FULL_DEG = 150; /* θ ≥ 此值推/拉桿切線影響全效 100% */
 var DEFAULT_FOLLOW_ZERO_DEG = 90;  /* θ ≤ 此值推/拉桿切線影響 0 效，中間線性 */
 var SPIN_TRANSFER = 0.30;    /* 子球旋轉傳遞基準比例（物理設定可調）：
@@ -1030,12 +1042,12 @@ var CUSHION_SPIN_CAP_MAX = 1.00;
 var XMIN = BALL_R, XMAX = TABLE_W - BALL_R, YMIN = BALL_R, YMAX = TABLE_H - BALL_R;
 
 var POCKETS = [
-  {id:"tl", label:"左上", x:0,   y:50, type:"corner", ax:-Math.SQRT1_2, ay: Math.SQRT1_2, mouth:4.5},
+  {id:"tl", label:"左上", x:0,   y:50, type:"corner", ax:-Math.SQRT1_2, ay: Math.SQRT1_2},
   {id:"tm", label:"上中", x:50,  y:50, type:"side",   ax:0,             ay:1,             mouth:5.0},
-  {id:"tr", label:"右上", x:100, y:50, type:"corner", ax: Math.SQRT1_2, ay: Math.SQRT1_2, mouth:4.5},
-  {id:"bl", label:"左下", x:0,   y:0,  type:"corner", ax:-Math.SQRT1_2, ay:-Math.SQRT1_2, mouth:4.5},
+  {id:"tr", label:"右上", x:100, y:50, type:"corner", ax: Math.SQRT1_2, ay: Math.SQRT1_2},
+  {id:"bl", label:"左下", x:0,   y:0,  type:"corner", ax:-Math.SQRT1_2, ay:-Math.SQRT1_2},
   {id:"bm", label:"下中", x:50,  y:0,  type:"side",   ax:0,             ay:-1,            mouth:5.0},
-  {id:"br", label:"右下", x:100, y:0,  type:"corner", ax: Math.SQRT1_2, ay:-Math.SQRT1_2, mouth:4.5}
+  {id:"br", label:"右下", x:100, y:0,  type:"corner", ax: Math.SQRT1_2, ay:-Math.SQRT1_2}
 ];
 var SIDES = {
   top:    {label:"上邊", short:"上", nx:0,  ny:1},
@@ -1058,6 +1070,7 @@ var DEFAULTS = {
   clothDecel:CLOTH_DECEL, ballRestitution:BALL_E, cutLimitMinDeg:DEFAULT_CUT_LIMIT_DEG,
   followFullDeg:DEFAULT_FOLLOW_FULL_DEG,
   followZeroDeg:DEFAULT_FOLLOW_ZERO_DEG,
+  pocketRatio:DEFAULT_POCKET_RATIO,
   ballBrand:"dynaspheres", customBallDiameterMm:57.2, customBallWeightG:169,
   tableBrand:"custom"
 };
@@ -1136,6 +1149,7 @@ var state = {
   cutLimitMinDeg:DEFAULTS.cutLimitMinDeg,
   followFullDeg:DEFAULTS.followFullDeg,
   followZeroDeg:DEFAULTS.followZeroDeg,
+  pocketRatio:DEFAULTS.pocketRatio,
   ballBrand:DEFAULTS.ballBrand,
   tableBrand:DEFAULTS.tableBrand,
   customBallDiameterMm:DEFAULTS.customBallDiameterMm,
@@ -1261,6 +1275,25 @@ function cutMinDeg(){
   return clamp(Math.round(v), CUT_LIMIT_MIN_DEG, CUT_LIMIT_MAX_DEG);
 }
 function cutWarnDeg(){ return cutMinDeg() + CUT_WARN_MARGIN_DEG; }
+/* 袋口大小（球徑倍率，預設 1.8、可調 1.6–2.0）：角袋開口寬
+   ＝倍率×球直徑，中袋再寬約 0.5 吋。繪製（pocketGeom/庫邊段）
+   與進袋判定（捕捉半徑 pocketCapR、顎部範圍 jawDistance、
+   橫向容許誤差）一律由這裡推導，調整即同步 */
+function pocketRatioValue(){
+  var v = Number(state.pocketRatio);
+  if (!isFinite(v)) v = DEFAULT_POCKET_RATIO;
+  return clamp(v, POCKET_RATIO_MIN, POCKET_RATIO_MAX);
+}
+function pocketMouth(pk){
+  if (!pk || pk.free || (pk.type !== "corner" && pk.type !== "side"))
+    return pk && isFinite(pk.mouth) ? pk.mouth : 5;
+  var ratio = pocketRatioValue() +
+    (pk.type === "side" ? POCKET_SIDE_EXTRA_RATIO : 0);
+  return ratio * 2 * BALL_R;
+}
+/* 進袋捕捉半徑：約開口半寬內縮 .12 吋（舊固定值角袋 2.15／
+   中袋 2.35 即開口 4.5/5 吋時的此公式） */
+function pocketCapR(pk){ return pocketMouth(pk)/2 - 0.12; }
 function interiorAngleDeg(cueToBallDir, objectDir){
   return 180 - angleBetweenDeg(cueToBallDir, objectDir);
 }
@@ -1400,6 +1433,8 @@ function loadEnvSettings(){
     var csc = num(env.cushionSpinCap, CUSHION_SPIN_CAP_MIN,
       CUSHION_SPIN_CAP_MAX);
     if (csc !== null) state.cushionSpinCap = csc;
+    var pr = num(env.pocketRatio, POCKET_RATIO_MIN, POCKET_RATIO_MAX);
+    if (pr !== null) state.pocketRatio = pr;
     if (typeof env.lockMirror === "boolean") state.lockMirror = env.lockMirror;
     if (typeof env.showKBadge === "boolean") state.showKBadge = env.showKBadge;
     if (typeof env.showBallBadge === "boolean") state.showBallBadge = env.showBallBadge;
@@ -1438,6 +1473,7 @@ function saveEnvSettings(){
       reverseEnglishRatio: reverseEnglishRatioValue(),
       spinTransferBase: spinTransferBaseValue(),
       cushionSpinCap: cushionSpinCapValue(),
+      pocketRatio: pocketRatioValue(),
       ballBrand: state.ballBrand,
       tableBrand: state.tableBrand,
       customBallDiameterMm: state.customBallDiameterMm,
@@ -2181,21 +2217,29 @@ function reflect(p, side){
   return {x:2*XMAX - p.x, y:p.y};
 }
 function jawDistance(c, side){
+  /* 顎部範圍依目前袋口大小：角袋顎尖距角 ct、中袋顎尖在
+     50±mhs（球心接觸點界線比顎尖內縮，角袋 .78／中袋 .1 吋，
+     同舊固定開口 4.5/5 吋時的 [2.4,47.4] 等界線） */
+  var ct = pocketMouth(POCKETS[0]) * Math.SQRT1_2;
+  var mhs = pocketMouth(POCKETS[1]) / 2;
   var intervals, v;
-  if (side==="top" || side==="bottom"){ intervals=[[2.4,47.4],[52.6,97.6]]; v=c.x; }
-  else { intervals=[[2.4,47.6]]; v=c.y; }
+  if (side==="top" || side==="bottom"){
+    intervals=[[ct-0.78, 50-mhs-0.1],[50+mhs+0.1, 100-ct+0.78]]; v=c.x;
+  } else { intervals=[[ct-0.78, 50-ct+0.78]]; v=c.y; }
   for (var i=0;i<intervals.length;i++){
     if (v>=intervals[i][0] && v<=intervals[i][1])
       return Math.min(v-intervals[i][0], intervals[i][1]-v);
   }
   return -1;
 }
-/* 中袋顎部範圍（長邊 x 47.4–52.6）的接觸點不直接淘汰路線：
+/* 中袋顎部範圍（長邊中袋兩顎尖之間，依袋口大小）的接觸點不直接淘汰路線：
    繞桌路線（如右→上→左）的上邊接觸點常落在中袋附近，淺角
    擦顎仍可能反彈，整條路線消失反而漏列。改為列出並在
    finalizeRoute 標警告＋排序扣分；角袋範圍維持淘汰。 */
 function jawGapAllowed(c, side){
-  return (side==="top" || side==="bottom") && c.x >= 47.4 && c.x <= 52.6;
+  var mhs = pocketMouth(POCKETS[1]) / 2;
+  return (side==="top" || side==="bottom") &&
+    c.x >= 50-mhs-0.1 && c.x <= 50+mhs+0.1;
 }
 function contactJawOk(c, side){
   return jawDistance(c, side) >= 0 || jawGapAllowed(c, side);
@@ -2623,10 +2667,10 @@ function propagateReal(start, pocket, seq, params, firstContact){
            一點、仍在袋口寬度內的瞄準能乾淨進袋（如子球在右側上方
            一顆星陡角進右下袋）；finalCapture 標記這類瞄準，
            captureMargin＝捕捉容許距離扣掉穿出邊界後剩餘距離 */
-        var capR = pocket.type === "corner" ? 2.15 : 2.35;
+        var capR = pocketCapR(pocket);
         var perp = Math.abs(miss);
         if (perp < capR && isFinite(exitT)){
-          var grazeAllowance = pocket.mouth * (1 - perp/capR) + capR;
+          var grazeAllowance = pocketMouth(pocket) * (1 - perp/capR) + capR;
           captureMargin = grazeAllowance - (along - exitT);
           finalCapture = captureMargin >= 0;
         }
@@ -2729,7 +2773,7 @@ function solveRealSequence(start, pocket, seq, params){
      較小者最大的一瞄準（窗口中央，不貼顎），作為該序路線；
      已有正常路線時不啟動，既有路線集合不變 */
   if (!routes.length && params.objectBank && scanEvs.length){
-    var capR2 = pocket.type === "corner" ? 2.15 : 2.35;
+    var capR2 = pocketCapR(pocket);
     var seeds = scanEvs.slice().sort(function(a,b){
       return Math.abs(a.miss) - Math.abs(b.miss);
     }).slice(0, 3);
@@ -3288,9 +3332,9 @@ function pocketCapture(pos, dir, hitT){
     var s = vx*dir.x + vy*dir.y;
     if (s < 0.5) return;
     var perp = Math.abs(vx*dir.y - vy*dir.x);
-    var capR = pk.type === "corner" ? 2.15 : 2.35;
+    var capR = pocketCapR(pk);
     if (perp >= capR || s >= bestS) return;
-    var grazeAllowance = pk.mouth * (1 - perp/capR) + capR;
+    var grazeAllowance = pocketMouth(pk) * (1 - perp/capR) + capR;
     if (s <= hitT + grazeAllowance){ best = pk; bestS = s; }
   });
   return best ? {pocket:best, s:bestS} : null;
@@ -3513,7 +3557,7 @@ function simulateCuePath(ghost, aimDir, objectDir, V, followMode, followStrength
     var captured = null;
     for (var pi=0; pi<POCKETS.length; pi++){
       var pk = POCKETS[pi];
-      var capR = pk.type === "corner" ? 3.0 : 2.6;
+      var capR = pocketCapR(pk) + (pk.type === "corner" ? 0.85 : 0.25); /* 洗袋捕捉：隨袋口大小，舊開口時角袋 3.0／中袋 2.6 */
       var toPkX = pk.x - newPos.x, toPkY = pk.y - newPos.y;
       if (dist(newPos, pk) < capR && v.x*toPkX + v.y*toPkY > 0){
         captured = pk; break;
@@ -4973,71 +5017,115 @@ function buildTableSVG(prefix, orient, interactive){
   });
 
   /* 袋口（真實美式桌庫邊切口）：袋口是庫邊在袋口處切開的開口，
-     不是貼在木框上的黑圓。角袋開口（兩顎尖距離）約 4.5 吋、
-     中袋約 5 吋（POCKETS.mouth）；袋腔弧面自兩顎尖沿袋口軸向 a
-     向外凹入木框，皮革邊緣包覆弧面外圈，袋內深黑漸層（多層
-     縮放）。袋腔先畫、庫邊後畫：庫邊多邊形覆蓋袋腔邊緣形成
-     顎（jaw）面與庫邊銜接；路線在袋腔之上畫到袋口中心，
-     球在最上層完整坐在布面上，不被庫邊/袋口切掉。 */
+     不是貼在木框上的黑圓。顎面角度依 WPA：角袋顎面與庫邊鼻線
+     夾約 142°、中袋約 104°，兩側顎面自顎尖向外張開（外擴，
+     不內縮成尖角），開口朝向檯面對角（角袋）／垂直檯邊（中袋）。
+     袋腔形狀＝兩段顎面直線＋背面圓弧（弧面切線沿顎面方向，
+     銜接自然不斜切）；皮革邊緣包覆背面弧外圈，袋內深黑漸層
+     （多層縮放）。繪製順序：皮革（庫邊下層）→庫邊（顎尖倒圓）
+     →袋腔（邊界即顎面，不被庫邊蓋出尖角）→路線→球（最上層
+     完整坐在布面上，不被庫邊/袋口切掉）。 */
   function pocketGeom(pk){
-    var a = {x:pk.ax, y:pk.ay}, t = {x:-pk.ay, y:pk.ax};
     var corner = pk.type === "corner";
-    var mh = pk.mouth/2;
-    /* 開口中點 M：角袋顎尖落在兩邊庫邊鼻線上（M 在袋心內側 mh），
-       中袋顎尖在長邊鼻線上、開口微入布面 .12 吋使袋心落在袋腔內 */
-    var M = {x:pk.x - a.x*(corner?mh:.12), y:pk.y - a.y*(corner?mh:.12)};
-    var depth = corner ? 2.35 : 2.55; /* 袋腔背點超出袋心的距離 */
-    var ua = (M.x-pk.x)*a.x + (M.y-pk.y)*a.y;
-    var k = (depth*depth - ua*ua - mh*mh) / (2*(depth-ua));
-    return {a:a, t:t, M:M, mh:mh,
-      Cc:{x:pk.x + a.x*k, y:pk.y + a.y*k}, R:depth-k,
-      phiA:Math.atan2(ua-k, mh)};
+    /* 基準袋（左上角袋／上中袋）的顎尖 T、顎面方向 d、顎面與
+       庫邊背面交點 B、開口中點 M；其餘袋以鏡射得到。開口寬依
+       袋口大小設定（pocketMouth，預設角袋 1.8 倍球徑）。
+       角袋：顎尖在兩邊鼻線上距角 開口/√2，顎面方向與鼻線夾
+       142°（上顎面方向角 142°、左顎面 128°，即自袋口對角軸
+       向外張開 7°）；顎面延伸 2.5 吋深至庫邊背面，背面交點
+       沿鼻線方向再外移 3.198 吋。
+       中袋：顎尖在長邊鼻線 50±開口/2，顎面與鼻線夾 104°
+       （方向角 104°/76°，自垂直軸向外張開 14°），背面交點
+       向外移 0.624 吋。 */
+    var mouth = pocketMouth(pk), mh = mouth/2;
+    var ct = mouth * Math.SQRT1_2; /* 角袋顎尖距角（沿鼻線） */
+    var base = corner ? {
+      M:[ct/2, 50-ct/2],
+      T:[[ct,50],[0,50-ct]],
+      d:[[-0.788,0.616],[-0.616,0.788]],
+      B:[[ct-3.198,52.5],[-2.5,50-ct+3.198]],
+      bulge:1.15
+    } : {
+      M:[50,50],
+      T:[[50-mh,50],[50+mh,50]],
+      d:[[-0.242,0.970],[0.242,0.970]],
+      B:[[50-mh-0.624,52.5],[50+mh+0.624,52.5]],
+      bulge:0.85
+    };
+    var mx = (pk.id === "tr" || pk.id === "br") ? -1 : 1;
+    var my = (pk.id === "bl" || pk.id === "br" || pk.id === "bm") ? -1 : 1;
+    function xf(p){ return [mx < 0 ? 100-p[0] : p[0], my < 0 ? 50-p[1] : p[1]]; }
+    function xd(v){ return [mx*v[0], my*v[1]]; }
+    var T = base.T.map(xf), B = base.B.map(xf), d = base.d.map(xd);
+    return {a:{x:pk.ax, y:pk.ay}, M:xf(base.M), T:T, B:B,
+      C:[ [B[0][0]+d[0][0]*base.bulge, B[0][1]+d[0][1]*base.bulge],
+          [B[1][0]+d[1][0]*base.bulge, B[1][1]+d[1][1]*base.bulge] ]};
   }
+  /* 袋腔路徑：顎尖→顎面→背面弧（三次貝茲，控制點沿顎面方向
+     使弧面與顎面相切銜接）→另一顎面→顎尖；scale 以開口中點
+     縮放、shift 沿袋口軸向外移（皮革/漸層/高亮環共用同形） */
   function pocketD(g, scale, shift, close){
-    var pts = [], N = 22, i, phi, px, py;
-    for (i=0;i<=N;i++){
-      phi = g.phiA + (Math.PI - 2*g.phiA) * i/N;
-      px = g.Cc.x + g.R*(Math.cos(phi)*g.t.x + Math.sin(phi)*g.a.x);
-      py = g.Cc.y + g.R*(Math.cos(phi)*g.t.y + Math.sin(phi)*g.a.y);
-      pts.push(P(g.M.x + (px-g.M.x)*scale + g.a.x*shift,
-                 g.M.y + (py-g.M.y)*scale + g.a.y*shift));
+    function q(p){
+      return P(g.M[0] + (p[0]-g.M[0])*scale + g.a.x*shift,
+               g.M[1] + (p[1]-g.M[1])*scale + g.a.y*shift);
     }
-    return "M" + pts.join(" L") + (close ? " Z" : "");
+    return "M" + q(g.T[0]) + " L" + q(g.B[0]) +
+      " C" + q(g.C[0]) + " " + q(g.C[1]) + " " + q(g.B[1]) +
+      " L" + q(g.T[1]) + (close ? " Z" : "");
   }
+  /* 皮革袋口邊緣（庫邊下層，只在袋腔背面弧外圈與顎尖倒圓處露出） */
   POCKETS.forEach(function(pk){
     var g = pocketGeom(pk);
-    /* 皮革袋口邊緣（外圈）→ 袋腔壁 → 深黑袋底，多層縮放成漸層 */
-    s += '<path d="'+pocketD(g,1.16,.06,true)+'" fill="#54351a" stroke="#2a1808" stroke-width=".3" stroke-linejoin="round"/>';
-    s += '<path d="'+pocketD(g,1.05,.02,true)+'" fill="#33200f"/>';
+    s += '<path d="'+pocketD(g,1.13,.05,true)+'" fill="#54351a" stroke="#2a1808" stroke-width=".3" stroke-linejoin="round"/>';
+    s += '<path d="'+pocketD(g,1.06,.02,true)+'" fill="#33200f"/>';
+  });
+
+  /* 庫邊六段：鼻線端點即顎尖，顎面自顎尖依 WPA 角度外擴至
+     庫邊背面（背面交點同 pocketGeom 的 B）；顎尖倒圓 r=.28，
+     不突出尖角。段定義 [鼻A, 鼻B, 背B, 背A] */
+  var cushionFill = 'fill="#0a4a32" stroke="#062e1f" stroke-width=".28" stroke-linejoin="round"';
+  function cushionPath(nA, nB, bB, bA){
+    var r = .28;
+    function trim(p, toward){
+      var dx = toward[0]-p[0], dy = toward[1]-p[1];
+      var len = Math.sqrt(dx*dx+dy*dy);
+      return [p[0]+dx/len*r, p[1]+dy/len*r];
+    }
+    return "M" + P.apply(null, trim(nA, nB)) +
+      " L" + P.apply(null, trim(nB, nA)) +
+      " Q" + P(nB[0], nB[1]) + " " + P.apply(null, trim(nB, bB)) +
+      " L" + P(bB[0], bB[1]) + " L" + P(bA[0], bA[1]) +
+      " L" + P.apply(null, trim(nA, bA)) +
+      " Q" + P(nA[0], nA[1]) + " " + P.apply(null, trim(nA, nB)) + " Z";
+  }
+  var ctip = pocketMouth(POCKETS[0]) * Math.SQRT1_2;
+  var mhs = pocketMouth(POCKETS[1]) / 2;
+  [[[ctip,50],[50-mhs,50],[50-mhs-0.624,52.5],[ctip-3.198,52.5]],
+   [[50+mhs,50],[100-ctip,50],[100-ctip+3.198,52.5],[50+mhs+0.624,52.5]],
+   [[ctip,0],[50-mhs,0],[50-mhs-0.624,-2.5],[ctip-3.198,-2.5]],
+   [[50+mhs,0],[100-ctip,0],[100-ctip+3.198,-2.5],[50+mhs+0.624,-2.5]],
+   [[0,ctip],[0,50-ctip],[-2.5,50-ctip+3.198],[-2.5,ctip-3.198]],
+   [[100,ctip],[100,50-ctip],[102.5,50-ctip+3.198],[102.5,ctip-3.198]]
+  ].forEach(function(seg){
+    s += '<path d="'+cushionPath(seg[0],seg[1],seg[2],seg[3])+'" '+cushionFill+'/>';
+  });
+  /* 鼻線受光邊（顎尖倒圓內縮 .3 起訖） */
+  [[ctip+0.3,50,50-mhs-0.3,50],[50+mhs+0.3,50,100-ctip-0.3,50],
+   [ctip+0.3,0,50-mhs-0.3,0],[50+mhs+0.3,0,100-ctip-0.3,0],
+   [0,ctip+0.3,0,50-ctip-0.3],[100,ctip+0.3,100,50-ctip-0.3]
+  ].forEach(function(n){
+    s += lineMath(n[0],n[1],n[2],n[3],'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3" stroke-linecap="round"');
+  });
+
+  /* 袋腔（庫邊上層，邊界即顎面直線）：袋腔壁→深黑袋底漸層 */
+  POCKETS.forEach(function(pk){
+    var g = pocketGeom(pk);
     s += '<path d="'+pocketD(g,1,0,true)+'" fill="#170d05"/>';
     s += '<path d="'+pocketD(g,.8,.28,true)+'" fill="#070302" fill-opacity=".88"/>';
     s += '<path d="'+pocketD(g,.52,.55,true)+'" fill="#000000"/>';
-    /* 袋腔內緣細亮邊：弧面受光做出深度 */
-    s += '<path d="'+pocketD(g,.97,0,false)+'" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width=".3"/>';
-  });
-
-  /* 庫邊：鼻線端點即顎尖——角袋顎尖距角 3.18 吋（開口對角
-     4.5 吋）、中袋顎尖 47.5/52.5（開口 5 吋）；顎面自顎尖斜向
-     袋口方向收至庫邊背面，覆蓋袋腔邊緣與袋口銜接 */
-  var cushionFill = 'fill="#0a4a32" stroke="#062e1f" stroke-width=".28"';
-  s += polyMath([[3.18,50],[47.5,50],[46.2,52.5],[2.33,52.5]], cushionFill);
-  s += polyMath([[52.5,50],[96.82,50],[97.67,52.5],[53.8,52.5]], cushionFill);
-  s += polyMath([[3.18,0],[47.5,0],[46.2,-2.5],[2.33,-2.5]], cushionFill);
-  s += polyMath([[52.5,0],[96.82,0],[97.67,-2.5],[53.8,-2.5]], cushionFill);
-  s += polyMath([[0,3.18],[0,46.82],[-2.5,47.67],[-2.5,2.33]], cushionFill);
-  s += polyMath([[100,3.18],[100,46.82],[102.5,47.67],[102.5,2.33]], cushionFill);
-  s += lineMath(3.18,50,47.5,50,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  s += lineMath(52.5,50,96.82,50,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  s += lineMath(3.18,0,47.5,0,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  s += lineMath(52.5,0,96.82,0,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  s += lineMath(0,3.18,0,46.82,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  s += lineMath(100,3.18,100,46.82,'stroke="#2f9e6e" stroke-opacity=".55" stroke-width=".3"');
-  /* 顎面受光邊（顎尖→庫邊背面） */
-  [[3.18,50,2.33,52.5],[47.5,50,46.2,52.5],[52.5,50,53.8,52.5],[96.82,50,97.67,52.5],
-   [3.18,0,2.33,-2.5],[47.5,0,46.2,-2.5],[52.5,0,53.8,-2.5],[96.82,0,97.67,-2.5],
-   [0,3.18,-2.5,2.33],[0,46.82,-2.5,47.67],[100,3.18,102.5,2.33],[100,46.82,102.5,47.67]
-  ].forEach(function(j){
-    s += lineMath(j[0],j[1],j[2],j[3],'stroke="#3fae7c" stroke-opacity=".4" stroke-width=".24"');
+    /* 顎面＋袋腔內緣細亮邊：顎面受光、弧面做出深度 */
+    s += '<path d="'+pocketD(g,.985,0,false)+'" fill="none" stroke="#3fae7c" stroke-opacity=".35" stroke-width=".22"/>';
+    s += '<path d="'+pocketD(g,.94,.04,false)+'" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width=".3"/>';
   });
 
   var diamonds = [];
@@ -5473,7 +5561,7 @@ function buildTableSVG(prefix, orient, interactive){
     s += '<polyline id="cueTrailLine" points="" fill="none" stroke="#a5f3fc" stroke-opacity=".9" stroke-width=".5" stroke-linejoin="round" stroke-linecap="round"/>';
   }
 
-  /* 袋口高亮環＋點擊區（袋腔本體在庫邊下層先畫，見上方）：
+  /* 袋口高亮環＋點擊區（袋腔本體在庫邊上層畫，見上方）：
      目標袋高亮環沿袋腔弧面外擴、貼合袋口形狀（不畫整圓）；
      洗袋/無法進袋紅色虛線環同形再外擴。環與點擊區在路線之上、
      球之下——球完整坐在布面上且不遮袋口中心判讀。 */
@@ -5484,9 +5572,9 @@ function buildTableSVG(prefix, orient, interactive){
       !(state.mode === "bank" && state.bankTargetFree);
     var scratchHere = isCueMode() && cueSim && cueSim.scratch && cueSim.scratch.id === pk.id;
     if (scratchHere || (sel && isCueMode() && cueSim && cueSim.impossible))
-      s += '<path d="'+pocketD(g,1.42,.1,false)+'" fill="none" stroke="#f87171" stroke-width=".5" stroke-dasharray="1.2 .8" stroke-linecap="round"/>';
+      s += '<path d="'+pocketD(g,1.34,.08,false)+'" fill="none" stroke="#f87171" stroke-width=".5" stroke-dasharray="1.2 .8" stroke-linecap="round"/>';
     if (sel)
-      s += '<path class="selected-ring" d="'+pocketD(g,1.24,.06,false)+'" fill="none" stroke="'+
+      s += '<path class="selected-ring" d="'+pocketD(g,1.18,.05,false)+'" fill="none" stroke="'+
         (state.mode === "bank" && state.bankSel === "target"
           ? "#f472b6" : "#ffd166")+'" stroke-width=".48" stroke-linecap="round"/>';
     if (interactive && !isCarom())
@@ -6437,6 +6525,9 @@ function renderControls(){
   $("ballEVal").textContent = fmt(state.ballRestitution,2);
   $("cutLimitRange").value = cutMinDeg();
   $("cutLimitVal").textContent = "≥ " + cutMinDeg() + "°";
+  $("pocketSizeRange").value = pocketRatioValue();
+  $("pocketSizeVal").textContent = fmt(pocketRatioValue(),2) + " 倍 · 角袋 " +
+    fmt(pocketMouth(POCKETS[0]),2) + " 吋";
   $("followFullRange").value = followFullDeg();
   $("followFullVal").textContent = "θ ≥ " + followFullDeg() + "° · 100%";
   $("followZeroRange").value = followZeroDeg();
@@ -6879,7 +6970,7 @@ function renderResult(){
   }
   /* 母球顆星模式：直線（0 顆星）無接觸點，簡化結果 */
   if (!r.seq.length){
-    var lat0 = (pocket.mouth - 2*BALL_R) / 2;
+    var lat0 = (pocketMouth(pocket) - 2*BALL_R) / 2;
     var tol0 = Math.atan(lat0 / r.total) * 180/Math.PI;
     html += '<div class="summary-seq">直線<span class="arrow"> → </span>' +
       bankTargetName(pocket) + '</div>';
@@ -6904,7 +6995,7 @@ function renderResult(){
   }
   var first = r.contacts[0], firstSide = r.seq[0];
   var diamond = diamondText(first, firstSide);
-  var lateral = (pocket.mouth - 2*BALL_R) / 2;
+  var lateral = (pocketMouth(pocket) - 2*BALL_R) / 2;
   var angTol = Math.atan(lateral / r.segLens[r.segLens.length-1]) * 180/Math.PI;
   html += '<div class="summary-seq">' + r.seq.map(function(s){ return SIDES[s].label; }).join('<span class="arrow"> → </span>') +
     '<span class="arrow"> → </span>' + bankTargetName(pocket) + '</div>';
@@ -7661,7 +7752,7 @@ $("speedTrack").addEventListener("keydown", function(evt){
 var PHYS_GROUPS = [
   ["拉推桿設定", ["followFullRange","followZeroRange","stateControl"]],
   ["球桌參數", ["tableBrandSelect","ballBrandSelect","customBallControl","shrinkRange",
-    "eRange","muRange","clothRange","ballEControl","cutLimitRange"]],
+    "eRange","muRange","clothRange","ballEControl","cutLimitRange","pocketSizeRange"]],
   ["母球旋轉", ["englishRemainRange","reverseRatioRange",
     "cushionSpinCapRange","spinTransferRange"]]
 ];
@@ -7721,6 +7812,7 @@ var SETTING_INFO = [
   ["clothRange","phys","布面滾動摩擦 a","球在檯面滾動的減速度，調大停得越快，影響停點與動能是否足夠。預設 0.15 m/s²。"],
   ["ballERange","phys","母子球碰撞 e","母子球碰撞恢復係數，越高子球得到的速度越多。預設 0.95。"],
   ["cutLimitRange","phys","極限進球角度（最小夾角）","母球—子球—袋口夾角 θ 的最小值，預設 92°；小於此值判定無法直接進球，顆星進袋不受限。"],
+  ["pocketSizeRange","phys","袋口大小（球徑倍率）","角袋開口寬為球直徑的倍率，預設 1.8 倍、可調 1.6–2.0 倍，中袋再寬約 0.5 吋。調大袋口畫面變寬、進袋判定也變寬容；調小則更嚴格。"],
   ["mirrorLockToggle","toggle","鎖定 k＝1（鏡像）","強制反彈角＝入射角的等角鏡像路線，忽略球速、塞與摩擦，方便對照理想值。"],
   ["englishRemainRange","phys","塞效應剩餘（3 m/s 基準）","球速越快塞越踢不動。慢速全效，3 m/s 只剩此比例，4 m/s 約剩 24%。"],
   ["reverseRatioRange","phys","逆塞效應（順塞比例）","逆塞改變顆星角度的幅度為順塞的此比例，預設 65%，另疊加小邊夾角衰減。"],
@@ -7835,6 +7927,7 @@ function settingDefs(){
     ["cushionSpinCap","庫邊帶塞上限",DEFAULTS.cushionSpinCap,pct],
     ["spinTransferBase","母球傳遞子球旋轉率",DEFAULTS.spinTransferBase,pct],
     ["cutLimitMinDeg","極限最小夾角",DEFAULTS.cutLimitMinDeg,function(v){return "≥ "+v+"°";}],
+    ["pocketRatio","袋口大小",DEFAULTS.pocketRatio,function(v){return fmt(v,2)+" 倍球徑";}],
     ["followFullDeg","推/拉桿全效角度",DEFAULTS.followFullDeg,function(v){return "θ ≥ "+v+"°";}],
     ["followZeroDeg","推/拉桿零效角度",DEFAULTS.followZeroDeg,function(v){return "θ ≤ "+v+"°";}],
     ["lockMirror","鎖定 k＝1（鏡像）",DEFAULTS.lockMirror,onOff],
@@ -7984,6 +8077,12 @@ $("ballERange").addEventListener("input", function(e){
 $("cutLimitRange").addEventListener("input", function(e){
   state.cutLimitMinDeg = clamp(Math.round(parseFloat(e.target.value) || DEFAULT_CUT_LIMIT_DEG),
     CUT_LIMIT_MIN_DEG, CUT_LIMIT_MAX_DEG);
+  saveEnvSettings(); update(true);
+});
+$("pocketSizeRange").addEventListener("input", function(e){
+  var v = parseFloat(e.target.value);
+  state.pocketRatio = clamp(isFinite(v) ? v : DEFAULT_POCKET_RATIO,
+    POCKET_RATIO_MIN, POCKET_RATIO_MAX);
   saveEnvSettings(); update(true);
 });
 $("followFullRange").addEventListener("input", function(e){
