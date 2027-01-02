@@ -41,6 +41,25 @@
     }
   })();
 </script>
+<script id="hatch-space-target">
+  (() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const root = document.documentElement;
+    const target = params.get("hatch_target");
+    if (target === "tv" || target === "charm" || target === "display_glasses") root.dataset.hatchTarget = target;
+    const widget = params.get("hatch_view") === "widget";
+    root.dataset.hatchView = widget ? "widget" : "app";
+    if (widget) {
+      root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+      root.dataset.hatchInstance = params.get("hatch_instance") || "";
+      const sizes = ["small", "medium", "large", "watch", "watch_round"];
+      root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+      const style = document.createElement("style");
+      style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+      document.head.prepend(style);
+    }
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script>
@@ -503,6 +522,72 @@
   .selected-ring{animation:pulse 1.6s ease-in-out infinite}
   @keyframes pulse{0%,100%{opacity:.95}50%{opacity:.35}}
   @media (prefers-reduced-motion: reduce){.selected-ring{animation:none}}
+  /* 平板版面（768–1180px，含 iPad 直/橫式）：球桌滿版放大置中，
+     不切桌＋側欄雙欄擠壓球桌（980px 桌機規則在此區間停用），
+     路線結果/球位置側欄改到球桌下方、兩區並排；
+     控制區打點＋速度＋假想球並排填滿寬度（拿掉手機/桌機的
+     圖形寬度上限，左右不留空白），文字說明雙欄排，
+     按鈕與觸控目標同步放大。手機（<768）與桌機（>1180）不變。 */
+  @media (min-width:768px) and (max-width:1180px){
+    #app{max-width:none;padding-left:10px;padding-right:10px}
+    .layout{grid-template-columns:minmax(0,1fr)}
+    aside.panel{position:static;max-height:none;overflow:visible}
+    aside.panel:not([hidden]){display:grid;align-items:start;
+      grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:6px 22px}
+    .table-card{padding:8px}
+    .table-wrap{padding:6px}
+    .table-wrap.vertical{max-width:min(620px,100%)}
+    .tool-btn{min-height:48px;padding:8px 16px;font-size:16px}
+    .seg button{min-height:48px;font-size:16px;white-space:nowrap}
+    .seg.mode-seg button{font-size:16.5px}
+    .toolbar-label{font-size:14px}
+    .seq-side-btn{min-height:56px;font-size:17px}
+    .seq-filter .tool-btn{min-height:56px}
+    .route-chip{min-height:44px;font-size:14.5px;padding:7px 14px}
+    .route-list{max-height:140px}
+    .theta-badge{font-size:18px;padding:7px 15px}
+    .physics-box{padding:14px 16px 16px}
+    .strike-row{grid-template-columns:minmax(0,1fr) 88px minmax(0,1.14fr);
+      gap:12px 18px}
+    .strike-ball-wrap{max-width:none}
+    .aim-panel{max-width:none;padding:8px}
+    .speed-track{width:52px;min-height:220px}
+    .speed-thumb{width:42px;height:24px}
+    .speed-slider .speed-now{font-size:26px}
+    .speed-slider .speed-cap{font-size:13px}
+    /* 文字說明雙欄：假想球統計整寬一列，桿法/塞/轉速/球速兩兩並排 */
+    .strike-readout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+      gap:8px 22px}
+    .strike-readout .aim-text{grid-column:1/-1}
+    .strike-readout .strike-note{grid-column:1/-1}
+    .strike-readout .strike-reset{justify-self:start;min-height:42px;
+      padding:6px 16px;font-size:14px}
+    .aim-title{font-size:16px}
+    .aim-stats{font-size:15px}
+    .strike-readout .ro-row{font-size:15.5px}
+    /* 母球顆星無假想球圖：打點＋速度左欄、文字說明右欄並排填滿，
+       不再整組置中留左右空白 */
+    .strike-row.bank-mode{grid-template-columns:minmax(0,1.15fr) 88px minmax(260px,.85fr);
+      grid-template-areas:"ball speed readout";justify-content:stretch}
+    .strike-row.bank-mode .strike-ball-wrap{max-width:none}
+    .strike-row.bank-mode .strike-readout{display:flex;flex-direction:column;
+      align-items:flex-start;justify-content:center;gap:10px;
+      border-top:0;padding-top:0;margin-top:0}
+    /* 假想球放大時文字說明在打點旁窄欄，維持單欄直排 */
+    .strike-row.aim-zoomed .strike-readout{display:flex}
+    .strike-row.aim-zoomed .aim-panel{max-width:none}
+    .env-panel{padding:14px 16px}
+    .display-toggle-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px}
+    .display-toggle-grid .toggle{font-size:15px}
+    .physics-grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+      gap:12px 18px}
+    .rack-preset{min-height:42px;font-size:14px;padding:6px 14px}
+    .diamond-rows{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  }
+  @media (min-width:1024px) and (max-width:1180px){
+    .display-toggle-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .physics-grid{grid-template-columns:repeat(auto-fit,minmax(235px,1fr))}
+  }
   #widget{display:none}
   html[data-hatch-view="widget"] #app{display:none}
   html[data-hatch-view="widget"] #widget{
@@ -863,10 +948,10 @@
 "use strict";
 /* ★ 版本（頁面最下方小字）：每次改版都必須更新這裡。
    格式 VYYWW.N：YY＝年份後兩碼（27＝2027）、WW＝該年第幾週
-   （01＝第 1 週）、N＝本週第幾次改版（本次 .4）。
-   之後每次改版 N 遞增（.5、.6…）；跨週時 WW＋1、N 歸 1
+   （01＝第 1 週）、N＝本週第幾次改版（本次 .5）。
+   之後每次改版 N 遞增（.6、.7…）；跨週時 WW＋1、N 歸 1
    （例如 V2702.1）；跨年時 YY＋1、WW 歸 01、N 歸 1。 */
-var APP_VERSION = "V2701.4";
+var APP_VERSION = "V2701.5";
 document.getElementById("versionStamp").textContent = APP_VERSION;
 /* 座標：比賽面 100 x 50 吋，原點左下角。球半徑 28.6mm=1.126 吋，球心內縮。
    現實模型（速度分量）：撞邊法線速度 ×e、切線速度 ×T（T 由 μ、
